@@ -22,6 +22,7 @@ function reasonLabel(r: string): string {
     dwell_hold: 'hysteresis hold', deadband_hold: 'hysteresis hold',
     daily_cap_hold: 'hysteresis hold', single_source: 'single source',
     no_eligible_source: 'no eligible source',
+    warmup_hold: 'heat pump warm-up',
   }
   return m[r] ?? r
 }

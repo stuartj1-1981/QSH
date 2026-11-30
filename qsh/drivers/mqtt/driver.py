@@ -20,7 +20,7 @@ from ...api.state import shared_state
 from ...events import EventKind, EventSpec, get_annunciator
 from ...heat_source_limits import water_temp_in_band
 from ...valve_control import hydraulic_open_fraction
-from ...utils import MISSING, resolve_control_enabled
+from ...utils import MISSING, note_control_source, resolve_control_enabled
 from ...occupancy.comfort_schedule import get_comfort_schedule_store
 from .client import MQTTClient, MQTTClientConfig
 from ..resolve import ResolvedValue, deep_get, _validate_range
@@ -448,6 +448,9 @@ class MQTTDriver:
         self._shadow: Dict[str, Any] = {}  # Shadow values (hp_heat_output, hp_mode_state)
         self._prefix: str = config.get("mqtt", {}).get("topic_prefix", "")
         self._last_resolved: Dict[str, Any] = {}  # ResolvedValue per control key, for 36C
+        # INSTRUCTION-652 — the live value that read_inputs resolved this
+        # cycle; MISSING until the first read.
+        self._resolved_control_enabled = MISSING
 
         # Per-sq_key last observed signal_quality. Seeded on first observation
         # (no log emitted for the seed); transitions thereafter log exactly once.
@@ -1212,6 +1215,7 @@ class MQTTDriver:
 
         # System-level fields with defaults from InputBlock
         system_values: Dict[str, float] = {}
+        system_value_quality: Dict[str, str] = {}  # INSTRUCTION-653B — the grade of each value
         hot_water_active: bool = False  # overridden below if the topic is configured and has a live payload
         hw_active_value: Optional[bool] = None
         hw_active_live: bool = False
@@ -1582,6 +1586,7 @@ class MQTTDriver:
                     candidates, key=lambda c: _SQ_RANK.get(c[1], 99)
                 )
                 system_values[field_name] = best_value
+                system_value_quality[field_name] = _best_q  # INSTRUCTION-653B
 
             # INSTRUCTION-374B — cooling_active ON-only hold. When air_con_on was
             # absent from THIS cycle's latest cached payload (cooling_active_value
@@ -1822,6 +1827,10 @@ class MQTTDriver:
             topic_is_operator_configured=control_topic_is_configured(config, "dfan"),
         )
         self._last_resolved["dfan_control"] = dfan_rv
+        # INSTRUCTION-652 — the live value is admitted as on the Home Assistant
+        # driver; write_outputs reads it, and a disagreement is reported.
+        self._resolved_control_enabled = resolve_control_enabled(dfan_rv.value, layer="mqtt_read")
+        note_control_source("mqtt", dfan_rv, config)
 
         flow_min_rv = self._resolve_mqtt_control(
             cache,
@@ -1895,6 +1904,20 @@ class MQTTDriver:
             max_age_s=(ttl_min * 60.0) if ttl_min and ttl_min > 0 else None,
         )
         self._last_resolved["heat_source_mode"] = mode_rv
+
+        # INSTRUCTION-649B — the heat-pump warm-up time from an automation.
+        # No expiry (owner ruling of 27 November 2026), as flow_min/flow_max:
+        # the last valid value holds. An invalid payload annunciates through
+        # MQTT.control_payload_invalid and falls back to the Settings values.
+        from ...pipeline.source_capabilities import parse_hp_warmup_external
+
+        warmup_rv = self._resolve_mqtt_control(
+            cache,
+            "control/hp_warmup_minutes",
+            "hp_warmup_minutes_internal",
+            default=None,
+            validate=parse_hp_warmup_external,
+        )
 
         # INSTRUCTION-268 — write-and-readback verification.
         self._verify_pending_writeback(comfort_temp_rv, now)
@@ -2020,6 +2043,8 @@ class MQTTDriver:
                 reading.has_live_power = True
             elif slot == "heat_output":
                 reading.output = fval
+                # INSTRUCTION-653B — live only when the value is fresh ("good").
+                reading.has_live_output = system_value_quality.get(fkey) == "good"
             elif slot == "cop":
                 reading.cop = fval
                 reading.has_live_cop = True
@@ -2305,7 +2330,7 @@ class MQTTDriver:
             has_live_boiler_power=_boiler_power_live,
             current_rate=current_rate,
             export_rate=export_rate,
-            control_enabled=dfan_rv.value,
+            control_enabled=self._resolved_control_enabled,
             hot_water_active=hot_water_active,
             flow_min=flow_min_rv.value,
             flow_max=flow_max_rv.value,
@@ -2346,6 +2371,7 @@ class MQTTDriver:
             away_mode_active=away_rv.value,
             away_days=away_days_rv.value,
             heat_source_mode_command=(mode_rv.value if mode_rv.source == "external" else ""),
+            hp_warmup_minutes_command=(warmup_rv.value if warmup_rv.source == "external" else None),
             forecast_temps=forecast_temps,
             per_zone_away=per_zone_away,
             per_room_comfort_overrides=per_room_comfort,
@@ -2373,8 +2399,13 @@ class MQTTDriver:
         # per-driver control-enable annunciation is retired — the condition is
         # cross-layer, not MQTT-specific, and one condition carries one name.
         _register_mqtt_events()
+        # INSTRUCTION-652 — the value that read_inputs resolved this cycle (the
+        # topic, else the config key), so that the pipeline and this gate read
+        # one source. Before the first read, the config key.
+        _live = getattr(self, "_resolved_control_enabled", MISSING)
         control_enabled = resolve_control_enabled(
-            config.get("control_enabled", MISSING), layer="mqtt_write"
+            config.get("control_enabled", MISSING) if _live is MISSING else _live,
+            layer="mqtt_write",
         )
 
         prefix = config.get("mqtt", {}).get("topic_prefix", "")

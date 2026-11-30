@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## [1.6.31] — 2026-11-30
+
+### Added
+- On hybrid installs, an optional heat-pump warm-up time: 15 minutes at
+  10 °C and above, 50 minutes at −3 °C and below. It is off by default and
+  is set in Settings → Source Selection, or from Home Assistant or MQTT.
+- The historian records the terms of the winter flow law.
+
+### Changed
+- The daily source-switch limit can be set up to 48, which is now the
+  default.
+- During the warm-up time the heat pump is scored at its standby price.
+- In winter mode, a room up to 1.5 °C below its target can now stall, so
+  that it no longer holds the heat pump on.
+
+### Fixed
+- No repeated heat writes when the heat pump stops its compressor by itself
+  (thermo-off).
+- PV output is no longer subtracted from the heat demand.
+- Live or shadow now comes from one source on each driver.
+- A room with no valve control gives its valve reading to learning.
+- An install with two or more heat sources starts again on Home Assistant.
+- The house heat-balance check uses the measured heat output.
+- The Heat Pump Efficiency card no longer learns from cycles whose flow is
+  away from its setpoint.
+
 ## [1.6.30] — 2026-11-27
 
 ### Added

@@ -543,6 +543,7 @@ describe('StatusBanner active-source badge', () => {
     ['dwell_hold',     'Hold (dwell)'],
     ['deadband_hold',  'Hold (close)'],
     ['daily_cap_hold', 'Hold (cap)'],
+    ['warmup_hold',    'Hold (warm-up)'],
   ]
   it.each(chipTextCases)(
     'renders chip text %s -> %s exactly',

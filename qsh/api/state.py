@@ -1082,8 +1082,20 @@ class SharedState:
                 # resolver imports below.
                 from qsh.pipeline.controllers.source_selection import (
                     resolve_source_efficiency,
+                    warmup_scoring_active_name,
                 )
-                eff = resolve_source_efficiency(src, ctx, active_name)
+                # INSTRUCTION-649A — the standby shape applies only while the
+                # warm-up hold is enabled, as in the scorer.
+                _ss_cfg = config.get("source_selection", {}) if isinstance(config, dict) else {}
+                # INSTRUCTION-655 — in its warm-up time the active heat pump
+                # is priced at its standby price, as in the scorer.
+                eff = resolve_source_efficiency(
+                    src, ctx,
+                    warmup_scoring_active_name(
+                        active_name, getattr(ctx, "hp_warmup_running", False) is True),
+                    shape_standby=(isinstance(_ss_cfg, dict)
+                                   and _ss_cfg.get("hp_warmup_enabled", False) is True),
+                )
 
                 src_type = src.get("type", "")
 
@@ -1174,7 +1186,9 @@ class SharedState:
                 "preference": sel_config.get("preference", 0.7),
                 "sources": sources_list,
                 "switch_count_today": ctx.source_switch_count_today,
-                "max_switches_per_day": sel_config.get("max_switches_per_day", 6),
+                # INSTRUCTION-649A — the fallback is the config-load default
+                # (config.py, INSTRUCTION-388), not 6.
+                "max_switches_per_day": sel_config.get("max_switches_per_day", 48),
                 # 228A Task 4: backend-to-payload field-name mapping.
                 # ctx.source_failover_active → failover_active
                 # ctx.source_switch_reason → reason  (Literal — see SourceSelectionReason)

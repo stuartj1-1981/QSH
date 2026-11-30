@@ -845,3 +845,27 @@ describe('StepHeatSource — cost/eco preference slider (INSTRUCTION-640)', () =
     expect(ends).toEqual(['Eco', '', 'Cost'])
   })
 })
+
+describe('StepHeatSource — daily switch cap (INSTRUCTION-649C)', () => {
+  const twoSources = {
+    heat_sources: [
+      { type: 'heat_pump' as const, name: 'HP' },
+      { type: 'gas_boiler' as const, name: 'Boiler' },
+    ],
+  }
+
+  it('defaults to 48 when the source selection is not set', () => {
+    const { container } = render(<StepHeatSource config={twoSources} onUpdate={vi.fn()} />)
+    const cap = container.querySelector('#ss-max-switches') as HTMLInputElement | null
+    expect(cap?.value).toBe('48')
+  })
+
+  it('clamps a typed value to 1..48', () => {
+    const onUpdate = vi.fn()
+    const { container } = render(<StepHeatSource config={twoSources} onUpdate={onUpdate} />)
+    const cap = container.querySelector('#ss-max-switches') as HTMLInputElement
+    fireEvent.change(cap, { target: { value: '99' } })
+    const last = onUpdate.mock.calls.filter((c) => c[0] === 'source_selection').at(-1)
+    expect(last?.[1].max_switches_per_day).toBe(48)
+  })
+})

@@ -192,6 +192,7 @@ export type SourceSelectionReasonKind =
   | 'deadband_hold'
   | 'daily_cap_hold'
   | 'single_source'
+  | 'warmup_hold'
 
 // 228B Task 1: per-cycle blocked-switch entry. `failover` is NOT a
 // member here per parent Decision 4 — failover displaces, it does not
@@ -199,7 +200,7 @@ export type SourceSelectionReasonKind =
 // SourceSelectionPayload.detail.
 export interface BlockedSwitch {
   to: string                                  // candidate source name
-  reason: 'dwell' | 'deadband' | 'daily_cap'
+  reason: 'dwell' | 'deadband' | 'daily_cap' | 'warmup'
 }
 
 // 228B Task 1: narrow runtime payload surfaced on /ws/live and

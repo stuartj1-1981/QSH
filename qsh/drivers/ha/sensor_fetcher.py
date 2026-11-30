@@ -13,7 +13,7 @@ from .integration import TransportHold, fetch_ha_entity, fetch_ha_entity_full
 from ...utils import safe_float
 from ...signal_bus import normalise_battery_power_kw
 from ...sensors import SensorData, sensor_health
-from ..resolve import resolve_value
+from ..resolve import deep_get, resolve_value
 from ..hot_water_payloads import (
     classify_hot_water_payload,
     resolve_hot_water_active,
@@ -121,6 +121,15 @@ def _register_events() -> None:
         kind=EventKind.LATCHED,
         payload_fields=("slot", "entity", "value"),
         latch_key=("slot", "entity"),
+        default_level=logging.WARNING,
+    ))
+    # INSTRUCTION-649B — the warm-up entity gives a number outside 0 to 60
+    # min. LATCHED per entity; raw is diagnostic payload.
+    ann.register(EventSpec(
+        name="HA.hp_warmup_entity_invalid",
+        kind=EventKind.LATCHED,
+        payload_fields=("entity", "raw"),
+        latch_key=("entity",),
         default_level=logging.WARNING,
     ))
     # INSTRUCTION-301 — hot_water_active last-valid hold across HW-source comms
@@ -1056,6 +1065,7 @@ def _fetch_heat_source_status_for(
         "total_energy": 0.0,
         "pump_power": 0.0,
         "has_live_cop": False,
+        "has_live_output": False,  # INSTRUCTION-653B
         "has_live_delta_t": False,
         "has_live_power": False,
         "has_live_return_temp": False,
@@ -1099,6 +1109,7 @@ def _fetch_heat_source_status_for(
     if output_entity:
         val_raw, is_fresh = _fetch_with_staleness(output_entity, "heat_source", default=0.0)
         result["output"] = safe_float(val_raw, 0.0) / _get_power_divisor(output_entity)
+        result["has_live_output"] = bool(is_fresh) and math.isfinite(result["output"])  # INSTRUCTION-653B
 
     cop_entity = sensors_block.get("cop")
     if cop_entity:
@@ -1189,6 +1200,7 @@ def fetch_heat_source_status(config: Dict) -> Dict:
         "return_temp": config.get("default_return_temp", 30.0),
         "flow_rate": 0.0,
         "has_live_cop": False,
+        "has_live_output": False,  # INSTRUCTION-653B
         "has_live_delta_t": False,
         "has_live_power": False,
         "has_live_return_temp": False,
@@ -1232,6 +1244,7 @@ def fetch_heat_source_status(config: Dict) -> Dict:
     if output_entity:
         val_raw, is_fresh = _fetch_with_staleness(output_entity, "heat_source", default=0.0)
         result["output"] = safe_float(val_raw, 0.0) / _get_power_divisor(output_entity)
+        result["has_live_output"] = bool(is_fresh) and math.isfinite(result["output"])  # INSTRUCTION-653B
 
     if config.get("has_cop_sensor"):
         cop_entity = entities.get("hp_cop")
@@ -1599,6 +1612,7 @@ def fetch_all_sensor_data(config: Dict, target_temp: float) -> SensorData:
             pump_power=result.get("pump_power", 0.0),
             has_live_power=result["has_live_power"],
             has_live_cop=result["has_live_cop"],
+            has_live_output=result.get("has_live_output", False),  # INSTRUCTION-653B
             has_live_return_temp=result["has_live_return_temp"],
             has_live_flow_rate=result["has_live_flow_rate"],
             has_live_delta_t=result["has_live_delta_t"],
@@ -1732,6 +1746,12 @@ def fetch_all_sensor_data(config: Dict, target_temp: float) -> SensorData:
 def _ha_get_state(config: Dict, entity_id: str):
     """read_fn adapter: wraps fetch_ha_entity for use with resolve_value()."""
     raw = fetch_ha_entity(entity_id, default=None)
+    return _ha_state_number(raw)
+
+
+def _ha_state_number(raw):
+    """The number of a Home Assistant state, or None for a state that is not
+    one (None, 'unavailable', 'unknown', the empty text, or other text)."""
     if raw in (None, "unavailable", "unknown", ""):
         return None
     return safe_float(raw, None)
@@ -1750,6 +1770,62 @@ def _ha_get_state_held(config: Dict, entity_id: str):
         _SETPOINT_HOLD.fresh(entity_id, entity_id, value)
         return value
     return _SETPOINT_HOLD.held(entity_id, entity_id)
+
+
+# INSTRUCTION-649B — the entity whose invalid value is latched, so that the
+# latch exits on any later outcome that is not that invalid value.
+_HP_WARMUP_INVALID_LATCHED: Optional[str] = None
+
+
+def _ha_get_warmup_state(config: Dict, entity_id: str) -> Tuple[Optional[float], Optional[str]]:
+    """INSTRUCTION-655 — one read of the warm-up entity: (its number or None,
+    its state text or None), with the transport hold of INSTRUCTION-598 as in
+    _ha_get_state_held. The state text is None only when no state was read: a
+    transport fault with no value held, or an entity that Home Assistant does
+    not hold."""
+    raw = fetch_ha_entity(entity_id, default=None)
+    value = _ha_state_number(raw)
+    if value is not None:
+        _SETPOINT_HOLD.fresh(entity_id, entity_id, value)
+        return value, str(raw)
+    held = _SETPOINT_HOLD.held(entity_id, entity_id)
+    if held is not None:
+        return held, str(held)
+    return None, (None if raw is None else str(raw))
+
+
+def resolve_hp_warmup_command(config: Dict) -> Optional[float]:
+    """INSTRUCTION-649B — the heat-pump warm-up time (minutes) from the entity
+    at entities.hp_warmup_minutes (external_setpoints.hp_warmup_minutes in the
+    YAML), with the transport hold of INSTRUCTION-598. None when no entity is
+    configured, when it gives no number, or when its value is outside 0 to 60;
+    the last case enters the LATCHED HA.hp_warmup_entity_invalid, which exits
+    on the next cycle that is not that case (a valid value, no number, or no
+    entity). INSTRUCTION-655: a state that is not a number ('unavailable',
+    'unknown', the empty text, other text) enters it too; a read that gives
+    no state (a transport fault with no value held, or an entity that Home
+    Assistant does not hold) does not, and exits it. The rule of the value
+    is source_capabilities.parse_hp_warmup_external, the rule the MQTT
+    driver applies to
+    control/hp_warmup_minutes. No time limit (owner ruling of 27 November
+    2026)."""
+    global _HP_WARMUP_INVALID_LATCHED
+    from ...pipeline.source_capabilities import parse_hp_warmup_external
+
+    _register_events()
+    ann = get_annunciator()
+    entity_id = deep_get(config, "entities.hp_warmup_minutes")
+    number, state = (_ha_get_warmup_state(config, entity_id) if entity_id
+                     else (None, None))
+    value = parse_hp_warmup_external(number) if number is not None else None
+    if state is not None and value is None:
+        ann.entered("HA.hp_warmup_entity_invalid", entity=entity_id, raw=state)
+        _HP_WARMUP_INVALID_LATCHED = entity_id
+        return None
+    if _HP_WARMUP_INVALID_LATCHED is not None:
+        ann.exited("HA.hp_warmup_entity_invalid", entity=_HP_WARMUP_INVALID_LATCHED, raw="")
+        _HP_WARMUP_INVALID_LATCHED = None
+    return value
 
 
 # =========================================================================

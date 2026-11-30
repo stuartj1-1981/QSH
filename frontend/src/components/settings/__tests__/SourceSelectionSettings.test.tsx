@@ -4,7 +4,7 @@
  *  - Multi-source vs single-source rendering paths.
  *  - Mode selector: 'Auto' + 'Lock to <name>' per configured source.
  *  - Engineering-gated controls hidden / visible per qsh-engineering flag.
- *  - Slider clamps to 0..1; daily cap clamps to 1..12 (UI guard).
+ *  - Slider clamps to 0..1; daily cap clamps to 1..48 (UI guard, INSTRUCTION-649C).
  *  - Save dispatches PATCH /api/config/source_selection with the YAML wire
  *    shape: bare-name mode (no `lock:` prefix); preference 0..1 decimal;
  *    min_dwell_minutes / score_deadband_pct / max_switches_per_day at their
@@ -221,7 +221,7 @@ describe('SourceSelectionSettings — daily-cap clamp', () => {
     localStorage.setItem('qsh-engineering', 'true')
   })
 
-  it('daily switch cap clamps to 1..12 when user types a higher value', async () => {
+  it('daily switch cap clamps to 1..48 when user types a higher value', async () => {
     render(
       <SourceSelectionSettings
         config={baseConfig}
@@ -234,7 +234,7 @@ describe('SourceSelectionSettings — daily-cap clamp', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save/ }))
     await waitFor(() => expect(patch).toHaveBeenCalled())
     const body = patch.mock.calls[0][1] as SourceSelectionYaml
-    expect(body.max_switches_per_day).toBe(12)
+    expect(body.max_switches_per_day).toBe(48)
   })
 
   it('daily switch cap clamps to 1 when user types a lower value', async () => {
