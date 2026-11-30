@@ -277,6 +277,12 @@ export interface SourceSelectionYaml {
   min_dwell_minutes: number
   score_deadband_pct: number
   max_switches_per_day: number
+  // INSTRUCTION-649C — the heat-pump warm-up hold (backend INSTRUCTION-649A).
+  // Optional: an install that never set them reads the backend defaults
+  // (off, 15 min at 10 °C, 50 min at −3 °C).
+  hp_warmup_enabled?: boolean
+  hp_warmup_minutes_mild?: number
+  hp_warmup_minutes_cold?: number
 }
 
 // 228B Task 1: frontend-internal representation of source-selection
@@ -293,7 +299,7 @@ export interface SourceSelectionConfig {
   preference: number               // 0.0..1.0, the weight of cost (0=pure carbon, 1=pure cost)
   min_dwell_minutes: number        // backend YAML key; integer minutes
   score_deadband_pct: number       // backend YAML key; percentage 0..100
-  max_switches_per_day: number     // 1..12 (UI clamp; backend has no upper bound)
+  max_switches_per_day: number     // 1..48 (UI clamp, INSTRUCTION-649C; backend has no upper bound)
 }
 
 export interface OutdoorYaml {
@@ -885,6 +891,9 @@ export interface ExternalSetpoints {
   antifrost_oat_threshold: string
   shoulder_threshold: string
   overtemp_protection: string
+  // INSTRUCTION-649C — the heat-pump warm-up time entity (backend 649B).
+  // Optional: a backend before 649B does not return it.
+  hp_warmup_minutes?: string
 }
 
 /**
@@ -899,4 +908,5 @@ export const SETPOINT_RANGES: Record<string, { min: number; max: number; unit: s
   antifrost_oat_threshold: { min: 0,   max: 15,  unit: '°C', label: 'Antifrost OAT Threshold',          placeholder: 'input_number.antifrost_oat_threshold' },
   shoulder_threshold:      { min: 0.5, max: 10,  unit: 'kW', label: 'Shoulder Shutdown Threshold',      placeholder: 'input_number.shoulder_threshold' },
   overtemp_protection:     { min: 18,  max: 30,  unit: '°C', label: 'Overtemp Protection',              placeholder: 'input_number.overtemp_protection' },
+  hp_warmup_minutes:       { min: 0,   max: 60,  unit: 'min', label: 'Heat-Pump Warm-Up Time',          placeholder: 'input_number.qsh_hp_warmup' },
 } as const

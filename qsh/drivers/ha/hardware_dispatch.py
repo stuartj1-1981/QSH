@@ -405,13 +405,15 @@ def _apply_flow_ha_service(config, optimal_flow):
 
 
 def _apply_flow_mqtt(config, optimal_flow, optimal_mode):
-    """Publish flow temp and mode to MQTT topics via HA."""
+    """Publish flow temp and mode to MQTT topics via HA. Returns the outcome
+    of the mode publish (INSTRUCTION-656)."""
     flow_topic = config.get("mqtt_flow_topic", "qsh/heat_pump/flow_temp/set")
     mode_topic = config.get("mqtt_mode_topic", "qsh/heat_pump/mode/set")
 
     set_ha_service("mqtt", "publish", {"topic": flow_topic, "payload": str(optimal_flow), "retain": True})
-    set_ha_service("mqtt", "publish", {"topic": mode_topic, "payload": optimal_mode, "retain": True})
+    outcome = set_ha_service("mqtt", "publish", {"topic": mode_topic, "payload": optimal_mode, "retain": True})
     logging.info(f"MQTT: flow={optimal_flow:.1f}C mode={optimal_mode} ({flow_topic}, {mode_topic})")
+    return outcome
 
 
 def _apply_flow_entity(config, optimal_flow, optimal_mode):
@@ -420,13 +422,26 @@ def _apply_flow_entity(config, optimal_flow, optimal_mode):
     mode_entity = config.get("entity_mode_target", "input_text.qsh_target_mode")
 
     set_ha_service("input_number", "set_value", {"entity_id": flow_entity, "value": optimal_flow})
-    set_ha_service("input_text", "set_value", {"entity_id": mode_entity, "value": optimal_mode})
+    outcome = set_ha_service("input_text", "set_value", {"entity_id": mode_entity, "value": optimal_mode})
     logging.debug(f"Entity output: flow={optimal_flow:.1f}C mode={optimal_mode}")
+    # INSTRUCTION-656 — the outcome of the mode write.
+    return outcome
 
 
 # ========================================================================
 # MODE CONTROL (per control method)
 # ========================================================================
+
+
+def _mode_write_not_delivered(outcome) -> bool:
+    """INSTRUCTION-656 — True when the transport reports that a mode write
+    did not reach Home Assistant: the breaker was open, the call failed, or
+    there was no token. Any other value (sent, or no outcome) is not undone."""
+    return outcome in (
+        WriteOutcome.SUPPRESSED_BREAKER_OPEN,
+        WriteOutcome.FAILED,
+        WriteOutcome.NO_TOKEN,
+    )
 
 
 def _apply_mode_octopus_api(optimal_mode):
@@ -444,6 +459,9 @@ def _apply_mode_octopus_api(optimal_mode):
         logging.info(f"HP mode -> '{optimal_mode}'")
     else:
         logging.warning(f"HP mode change to '{optimal_mode}' failed")
+    # INSTRUCTION-656 — True when the heat pump is in the mode (sent, or
+    # already in it), False when the call failed.
+    return bool(result)
 
 
 def _apply_mode_ha_service(config, optimal_mode):
@@ -451,7 +469,7 @@ def _apply_mode_ha_service(config, optimal_mode):
     hvac_svc = config.get("hp_hvac_service", {})
     if not hvac_svc:
         logging.error("ha_service control: no hvac_service configured")
-        return
+        return None
 
     domain = hvac_svc.get("domain", "climate")
     service = hvac_svc.get("service", "set_hvac_mode")
@@ -463,8 +481,10 @@ def _apply_mode_ha_service(config, optimal_mode):
         data["device_id"] = hvac_svc["device_id"]
     data["hvac_mode"] = optimal_mode
 
-    set_ha_service(domain, service, data)
+    outcome = set_ha_service(domain, service, data)
     logging.info(f"HA service: {domain}.{service} mode={optimal_mode}")
+    # INSTRUCTION-656 — the outcome of the mode write.
+    return outcome
 
 
 # ========================================================================
@@ -648,6 +668,7 @@ def apply_hardware_control(
     has_live_return_temp=False,
     off_hold_flow=None,
     off_power_threshold_kw=None,
+    readback_fault_active=False,
 ):
     """
     Apply hardware control to heat source and TRVs.
@@ -676,7 +697,23 @@ def apply_hardware_control(
         logging.debug("SHADOW MODE: No hardware control")
         return prev_mode, prev_mismatch_count
 
-    should_update_mode = debouncer.should_update_mode(optimal_mode, prev_mode, current_time, urgent=urgent)
+    # INSTRUCTION-656 — after QSH has sent heat, the write gate compares the
+    # decision with that heat, not with the mode observed from power. A heat
+    # source that stops its compressor by itself while it stays in heat
+    # (thermo-off) draws less than its off-power threshold and reads off;
+    # compared with that, a heat decision was sent again at each expiry of
+    # the mode debounce. In every other state the observed mode is the
+    # reference, as before: no mode recorded as sent (the first cycle, after
+    # a shadow cycle, after the failsafe), an off sent (a run against the off
+    # is sent off again after the mode debounce, INSTRUCTION-584 D-3), and
+    # while the readback fault is latched (HardwareController,
+    # INSTRUCTION-563). A debouncer double with no mode_sent reads as no mode
+    # recorded as sent.
+    if getattr(debouncer, "mode_sent", None) == "heat" and not readback_fault_active:
+        gate_mode = "heat"
+    else:
+        gate_mode = prev_mode
+    should_update_mode = debouncer.should_update_mode(optimal_mode, gate_mode, current_time, urgent=urgent)
 
     # The mode actually applied to the HP (observed readback or pre-readback
     # fallback) is computed by compute_mode_readback at the tail of this function.
@@ -812,24 +849,28 @@ def apply_hardware_control(
                 )
             else:
                 get_annunciator().exited(FLOW_WRITE_UNCONFIRMED_EVENT, level=logging.INFO)
-        if should_update_mode:
-            _apply_mode_octopus_api(optimal_mode)
+        if should_update_mode and not _apply_mode_octopus_api(optimal_mode):
+            debouncer.mode_send_unconfirmed()
 
     elif control_method == "ha_service":
         if should_update_flow:
             _apply_flow_ha_service(config, dispatch_flow)
-        if should_update_mode:
-            _apply_mode_ha_service(config, optimal_mode)
+        if should_update_mode and _mode_write_not_delivered(_apply_mode_ha_service(config, optimal_mode)):
+            debouncer.mode_send_unconfirmed()
 
     elif control_method == "mqtt":
         # MQTT publishes flow + mode together (cheap, retained)
         if should_update_flow or should_update_mode:
-            _apply_flow_mqtt(config, dispatch_flow, optimal_mode)
+            outcome = _apply_flow_mqtt(config, dispatch_flow, optimal_mode)
+            if should_update_mode and _mode_write_not_delivered(outcome):
+                debouncer.mode_send_unconfirmed()
 
     elif control_method == "entity":
         # Entity output always writes (let user automation handle debouncing)
         if should_update_flow or should_update_mode:
-            _apply_flow_entity(config, dispatch_flow, optimal_mode)
+            outcome = _apply_flow_entity(config, dispatch_flow, optimal_mode)
+            if should_update_mode and _mode_write_not_delivered(outcome):
+                debouncer.mode_send_unconfirmed()
 
     elif control_method == "trvs_only":
         logging.debug("TRVs-only mode: no heat source control")

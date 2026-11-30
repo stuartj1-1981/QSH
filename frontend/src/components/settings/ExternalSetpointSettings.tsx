@@ -14,7 +14,13 @@ interface ExternalSetpointSettingsProps {
 const TEMP_KEYS = ['comfort_temp', 'overtemp_protection'] as const
 const FLOW_KEYS = ['flow_min_temp', 'flow_max_temp'] as const
 const SEASONAL_KEYS = ['antifrost_oat_threshold', 'shoulder_threshold'] as const
-const ALL_KEYS = [...TEMP_KEYS, ...FLOW_KEYS, ...SEASONAL_KEYS]
+const SOURCE_KEYS = ['hp_warmup_minutes'] as const  // INSTRUCTION-649C
+const ALL_KEYS = [...TEMP_KEYS, ...FLOW_KEYS, ...SEASONAL_KEYS, ...SOURCE_KEYS]
+
+/** INSTRUCTION-649C — the MQTT control topic of the heat-pump warm-up time,
+ * shown as the other rows show theirs: the topic below the topic prefix,
+ * which the MQTT driver adds (topic_map._prefixed). */
+const WARMUP_TOPIC = 'control/hp_warmup_minutes'
 
 export function ExternalSetpointSettings({ driver, onRefetch }: ExternalSetpointSettingsProps) {
   const { data, loading, error, saving, save } = useExternalSetpoints()
@@ -31,6 +37,7 @@ export function ExternalSetpointSettings({ driver, onRefetch }: ExternalSetpoint
     antifrost_oat_threshold: '',
     shoulder_threshold: '',
     overtemp_protection: '',
+    hp_warmup_minutes: '',
   })
 
   // Sync local state when data loads/changes
@@ -44,6 +51,7 @@ export function ExternalSetpointSettings({ driver, onRefetch }: ExternalSetpoint
         antifrost_oat_threshold: data.antifrost_oat_threshold ?? '',
         shoulder_threshold: data.shoulder_threshold ?? '',
         overtemp_protection: data.overtemp_protection ?? '',
+        hp_warmup_minutes: data.hp_warmup_minutes ?? '',
       })
     }
   }, [data])
@@ -106,6 +114,7 @@ export function ExternalSetpointSettings({ driver, onRefetch }: ExternalSetpoint
           </div>
           <MqttTopicRow label="PID Target Temperature" topic={control?.pid_target_topic ?? ''} />
           <MqttTopicRow label="Active Control (DFAN)" topic={control?.dfan_control_topic ?? ''} />
+          <MqttTopicRow label="Heat-Pump Warm-Up Time (min, 0 to 60)" topic={WARMUP_TOPIC} />
         </div>
 
         <p className="text-xs text-[var(--text-muted)]">
@@ -196,6 +205,23 @@ export function ExternalSetpointSettings({ driver, onRefetch }: ExternalSetpoint
             onChange={(v) => setLocal((prev) => ({ ...prev, [key]: v }))}
           />
         ))}
+      </div>
+
+      {/* Source Selection group (INSTRUCTION-649C) */}
+      <div className="space-y-4 p-4 rounded-lg border border-[var(--border)] bg-[var(--bg-card)]">
+        <h3 className="text-sm font-medium text-[var(--text)]">Source Selection</h3>
+        {SOURCE_KEYS.map((key) => (
+          <SetpointField
+            key={key}
+            fieldKey={key}
+            value={local[key]}
+            resolved={resolved}
+            onChange={(v) => setLocal((prev) => ({ ...prev, [key]: v }))}
+          />
+        ))}
+        <p className="text-xs text-[var(--text-muted)]">
+          Takes the place of the two warm-up values in Settings → Source Selection, and acts only while the warm-up is enabled there.
+        </p>
       </div>
     </div>
   )

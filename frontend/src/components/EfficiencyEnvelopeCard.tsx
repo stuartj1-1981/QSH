@@ -64,6 +64,7 @@ const REFUSAL_LABEL: Record<string, string> = {
   no_live_flow_or_outdoor: 'No live flow or outdoor temperature',
   no_heat_measure: 'No heat measure',
   no_lift: 'Flow not above outdoor',
+  not_tracking: 'Flow not at its setpoint',
 }
 
 function fmt(value: number | null | undefined, digits: number, suffix: string = ''): string {

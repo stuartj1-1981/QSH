@@ -77,11 +77,11 @@ const DEFAULT_SS_CONFIG: SourceSelectionYaml = {
   preference: 0.7,
   min_dwell_minutes: 30,
   score_deadband_pct: 10,
-  max_switches_per_day: 6,
+  max_switches_per_day: 48,
 }
 
 const DAILY_CAP_MIN = 1
-const DAILY_CAP_MAX = 12
+const DAILY_CAP_MAX = 48  // INSTRUCTION-649C: the config-load default (INSTRUCTION-388)
 const DWELL_MIN = 5
 const DWELL_MAX = 240
 
@@ -1045,7 +1045,7 @@ function SourceSelectionInlineConfig({ config, sourceNames, onUpdate }: SourceSe
               const raw = parseInt(e.target.value, 10)
               const next = Number.isFinite(raw)
                 ? Math.max(DAILY_CAP_MIN, Math.min(DAILY_CAP_MAX, raw))
-                : 6
+                : 48
               update({ max_switches_per_day: next })
             }}
             className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--text)]"

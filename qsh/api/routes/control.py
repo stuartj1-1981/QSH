@@ -844,6 +844,8 @@ def get_external_setpoints():
         "antifrost_oat_threshold": entities.get("antifrost_oat_threshold", ""),
         "shoulder_threshold": entities.get("shoulder_threshold", ""),
         "overtemp_protection": entities.get("overtemp_protection", ""),
+        # INSTRUCTION-649B — the heat-pump warm-up time entity.
+        "hp_warmup_minutes": entities.get("hp_warmup_minutes", ""),
     }
 
 
@@ -854,6 +856,7 @@ class ExternalSetpointsBody(BaseModel):
     antifrost_oat_threshold: Optional[str] = None
     shoulder_threshold: Optional[str] = None
     overtemp_protection: Optional[str] = None
+    hp_warmup_minutes: Optional[str] = None  # INSTRUCTION-649B
 
 
 @router.patch("/external-setpoints")

@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from ...forecast.compute import derive_daily_lows
 from ...signal_bus import InputBlock, OutputBlock, derive_cooling_active
-from ...utils import MISSING, resolve_control_enabled
+from ...utils import MISSING, note_control_source, resolve_control_enabled
 from ... import clock
 
 
@@ -115,6 +115,9 @@ class HADriver:
 
     def __init__(self):
         self._cycle_interval = 30  # seconds between cycles
+        # INSTRUCTION-652 — the live value that read_inputs resolved this
+        # cycle; MISSING until the first read.
+        self._resolved_control_enabled = MISSING
         # 158B V2 (Finding 2): tariff-rate consumer callback. Registered
         # exclusively from qsh/main.py via set_tariff_rate_consumer() and
         # called each cycle after rates parse. Driver does not know what
@@ -364,6 +367,7 @@ class HADriver:
             fresh_independent_sensors,
             get_flow_temp_limits,
             resolve_external_setpoints,
+            resolve_hp_warmup_command,
         )
         from ...tariff.octopus_electricity import parse_octopus_rate_array, pick_octopus_rate
         from ...tariff.static_export import resolve_static_export_rate
@@ -389,16 +393,18 @@ class HADriver:
         # falls through to the config value, so availability transients
         # annunciate nothing (§1.3).
         from ..resolve import resolve_value as _resolve_value
-        control_enabled = resolve_control_enabled(
-            _resolve_value(
-                config,
-                entity_key="entities.dfan_control_toggle",
-                internal_key="control_enabled",
-                default=MISSING,
-                read_fn=_read_dfan_control_state_held,
-            ).value,
-            layer="ha_read",
+        _dfan_rv = _resolve_value(
+            config,
+            entity_key="entities.dfan_control_toggle",
+            internal_key="control_enabled",
+            default=MISSING,
+            read_fn=_read_dfan_control_state_held,
         )
+        control_enabled = resolve_control_enabled(_dfan_rv.value, layer="ha_read")
+        # INSTRUCTION-652 — write_outputs reads this value, and a toggle that
+        # disagrees with the config key is reported.
+        self._resolved_control_enabled = control_enabled
+        note_control_source("ha", _dfan_rv, config)
 
         # INSTRUCTION-159B Task 5 V2: dual-source HA tariff fetch.
         #
@@ -756,6 +762,9 @@ class HADriver:
             # Per-source readings (INSTRUCTION-241A) — copied from
             # sensor_fetcher's fetch_all_sensor_data → SensorData.heat_sources.
             heat_sources=dict(getattr(sensor_data, "heat_sources", {})),
+            # INSTRUCTION-649B — the heat-pump warm-up time from its entity,
+            # the counterpart of the MQTT control/hp_warmup_minutes.
+            hp_warmup_minutes_command=resolve_hp_warmup_command(config),
             # Per-source fuel-cost / carbon-factor (INSTRUCTION-354C) — copied
             # from SensorData.source_states; drives _get_fuel_cost Path 1.
             source_states=dict(getattr(sensor_data, "source_states", {})),
@@ -772,8 +781,13 @@ class HADriver:
         # in-memory corruption, or through a config dict built by a path that
         # bypasses qsh/config.py — tests, the wizard, an API restore. Both are
         # real, and both are annunciated here rather than resolved silently.
+        # INSTRUCTION-652 — the value that read_inputs resolved this cycle (the
+        # toggle, else the config key), so that the pipeline and this gate
+        # read one source. Before the first read, the config key.
+        _live = getattr(self, "_resolved_control_enabled", MISSING)
         control_enabled = resolve_control_enabled(
-            config.get("control_enabled", MISSING), layer="ha_write"
+            config.get("control_enabled", MISSING) if _live is MISSING else _live,
+            layer="ha_write",
         )
 
         # ── Hardware commands (HP flow/mode + TRV setpoints) ──

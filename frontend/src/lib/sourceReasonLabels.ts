@@ -18,4 +18,5 @@ export const SOURCE_REASON_CHIP_TEXT: Record<SourceSelectionReasonKind, string> 
   deadband_hold:   'Hold (close)',
   daily_cap_hold:  'Hold (cap)',
   single_source:   '',  // badge hidden — see ActiveSourceBadge render gate
+  warmup_hold:     'Hold (warm-up)',
 }

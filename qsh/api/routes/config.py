@@ -656,6 +656,17 @@ def patch_config_section(section: str, body=Body(...)):
         if _wd_err is not None:
             raise HTTPException(status_code=422, detail=_wd_err)
 
+    # INSTRUCTION-649A — the heat-pump warm-up keys of source_selection on the
+    # Settings save path. Only the three warm-up keys are checked; a key that
+    # is absent is not checked. Value -> 422 with a string detail, as above.
+    if section == "source_selection":
+        from qsh.pipeline.source_capabilities import check_hp_warmup_section
+
+        _ss_body = body.get("data", body) if isinstance(body, dict) else body
+        _ss_err = check_hp_warmup_section(_ss_body)
+        if _ss_err is not None:
+            raise HTTPException(status_code=422, detail=_ss_err)
+
     # INSTRUCTION-237A/241C/339C/412 — heat_sources element-level guard. All
     # per-entry checks (element shape/count/type, duplicate-topic, response-timeout
     # band, capability band + resolved-pair coherence, operating-vs-effective-

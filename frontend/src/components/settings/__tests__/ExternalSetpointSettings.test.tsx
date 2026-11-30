@@ -122,8 +122,9 @@ describe('ExternalSetpointSettings', () => {
     render(<ExternalSetpointSettings driver="ha" onRefetch={mockRefetch} />)
 
     const internalTexts = screen.getAllByText('(using internal value)')
-    // flow_min_temp, flow_max_temp, antifrost_oat_threshold and overtemp_protection are empty
-    expect(internalTexts.length).toBe(4)
+    // flow_min_temp, flow_max_temp, antifrost_oat_threshold, overtemp_protection
+    // and hp_warmup_minutes (INSTRUCTION-649C) are empty
+    expect(internalTexts.length).toBe(5)
   })
 
   it('save button disabled while saving', () => {
@@ -224,7 +225,8 @@ describe('ExternalSetpointSettings', () => {
     expect(screen.getByText('MQTT setpoint input topics')).toBeInTheDocument()
     expect(screen.getByText('qsh/setpoint/pid_target')).toBeInTheDocument()
     expect(screen.getByText('qsh/setpoint/dfan')).toBeInTheDocument()
-    expect(screen.getAllByText(/QSH follows this topic live/).length).toBe(2)
+    // The two configured topics and the fixed warm-up topic (INSTRUCTION-649C).
+    expect(screen.getAllByText(/QSH follows this topic live/).length).toBe(3)
     // The misleading static paragraph is gone.
     expect(screen.queryByText(/until they exist/)).toBeNull()
   })

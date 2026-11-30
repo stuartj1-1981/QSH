@@ -185,6 +185,13 @@ describe('EfficiencyEnvelopeCard', () => {
     expect(items[2].textContent).toContain('a_new_class')
   })
 
+  it('labels a cycle whose flow does not track its setpoint', () => {
+    // INSTRUCTION-653D — the new refusal class not_tracking is labelled by the card.
+    renderCard(envelope({ refused: { not_tracking: 5 } }))
+    const item = screen.getByTestId('env-refused-not_tracking')
+    expect(item.textContent).toContain('Flow not at its setpoint')
+  })
+
   it('shows no samples yet in the ceiling section before any S2 bin', () => {
     renderCard(envelope({ s2: [], ceiling: [], s1: [], samples: 0 }))
     expect(screen.getByTestId('env-ceiling-section').textContent).toContain('No samples yet.')

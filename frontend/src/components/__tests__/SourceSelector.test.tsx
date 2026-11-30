@@ -147,6 +147,14 @@ describe('SourceSelector', () => {
     expect(screen.getByText(/Selected on cost — HP cheapest at COP 3\.8/)).toBeDefined()
   })
 
+  it('engineering mode names the warm-up hold (INSTRUCTION-649C)', () => {
+    const state = makeState({ reason: 'warmup_hold', detail: 'heat pump warm-up 12 of 34 min; gap 0.400' })
+    render(
+      <SourceSelector sourceSelection={state} onModeChange={vi.fn()} onPreferenceChange={vi.fn()} engineering />
+    )
+    expect(screen.getByText(/Selected on heat pump warm-up — heat pump warm-up 12 of 34 min/)).toBeDefined()
+  })
+
   it('non-engineering render hides score and the "Selected on" line', () => {
     const state = makeState({ reason: 'cost', detail: 'x' })
     render(<SourceSelector sourceSelection={state} onModeChange={vi.fn()} onPreferenceChange={vi.fn()} />)
