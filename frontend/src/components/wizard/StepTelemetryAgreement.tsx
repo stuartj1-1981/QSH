@@ -44,7 +44,7 @@ export function StepTelemetryAgreement({ config, onUpdate }: StepTelemetryAgreem
       <p className="text-sm text-[var(--text-muted)] leading-relaxed">
         QSH collects operational data from installations that agree to share it. This data —
         thermal parameters, heat pump performance, room temperatures and target temperatures,
-        energy metrics, and the location detail you choose below — is used to improve the
+        energy metrics, a daily savings measurement, and the location detail you choose below — is used to improve the
         algorithms for everyone. Room names are replaced with indices. QSH does not ask for
         your name, your address or your full postcode.
       </p>
@@ -67,6 +67,7 @@ export function StepTelemetryAgreement({ config, onUpdate }: StepTelemetryAgreem
             <li><strong className="text-[var(--text)]">Location</strong> — your region; the first part of your postcode, or the first part and the next digit, only if you choose that below</li>
             <li><strong className="text-[var(--text)]">Control performance</strong> — optimisation blend factor, comfort and efficiency scores</li>
             <li><strong className="text-[var(--text)]">Energy metrics</strong> — daily consumption (kWh), COP, normalised cost per degree-hour</li>
+            <li><strong className="text-[var(--text)]">Savings measurement</strong> — each day's energy and cost against a reference control, for the whole home; the days QSH keeps (400 by default), days before you agree included</li>
             <li><strong className="text-[var(--text)]">Operating state, about every 15 minutes</strong> — outdoor temperature, heat pump readings, and each zone's indoor temperature, target temperature and valve position</li>
             <li><strong className="text-[var(--text)]">Events</strong> — fast outdoor temperature changes, the heat pump turning on or off, target temperature changes, QSH control turned on or off, alarms clearing, and controller health events</li>
             <li><strong className="text-[var(--text)]">Equipment present</strong> — which optional sensors and integrations the installation has</li>

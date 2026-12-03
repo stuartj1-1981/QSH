@@ -78,7 +78,7 @@ describe('ExternalSetpointSettings', () => {
     expect(screen.getByText(/Comfort Temperature/)).toBeInTheDocument()
     expect(screen.getByText(/Flow Minimum Temperature/)).toBeInTheDocument()
     expect(screen.getByText(/Flow Maximum Temperature/)).toBeInTheDocument()
-    expect(screen.getByText(/Antifrost OAT Threshold/)).toBeInTheDocument()
+    expect(screen.getByText(/Winter Hold \(Shoulder Mode Disable\)/)).toBeInTheDocument()
     expect(screen.getByText(/Shoulder Shutdown Threshold/)).toBeInTheDocument()
     expect(screen.getByText(/Overtemp Protection/)).toBeInTheDocument()
   })

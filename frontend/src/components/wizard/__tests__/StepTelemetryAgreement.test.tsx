@@ -165,14 +165,15 @@ describe('StepTelemetryAgreement', () => {
     expect(onUpdate.mock.calls[onUpdate.mock.calls.length - 1][1]).not.toHaveProperty('location_level')
   })
 
-  it('the list of what is collected has ten items', () => {
+  it('the list of what is collected has eleven items', () => {
     const onUpdate = vi.fn()
     render(<StepTelemetryAgreement config={{}} onUpdate={onUpdate} />)
     const button = screen.getByRole('button', { name: /What exactly is collected\?/ })
     fireEvent.click(button)
     const list = button.parentElement?.querySelector('ul') as HTMLElement
-    expect(within(list).getAllByRole('listitem')).toHaveLength(10)
+    expect(within(list).getAllByRole('listitem')).toHaveLength(11)
     expect(screen.getByText('Operating state, about every 15 minutes')).toBeInTheDocument()
+    expect(screen.getByText('Savings measurement')).toBeInTheDocument()
   })
 
   it('a stored district beside a region outside the UK list opens in International mode and sends the region only', () => {
