@@ -34,8 +34,13 @@ describe('SeasonalTuningSettings', () => {
   it('renders both threshold controls', () => {
     render(<SeasonalTuningSettings {...baseProps} />)
     expect(screen.getByText('Seasonal Tuning')).toBeDefined()
-    expect(screen.getByText('Antifrost OAT Threshold (Shoulder Mode Disable)')).toBeDefined()
+    expect(screen.getByText('Winter Hold (Shoulder Mode Disable)')).toBeDefined()
     expect(screen.getByText('Shoulder Shutdown Threshold')).toBeDefined()
+  })
+
+  it('states that the Winter Hold applies to ground source heat pumps', () => {
+    render(<SeasonalTuningSettings {...baseProps} />)
+    expect(screen.getByText(/air source and ground source heat pumps/)).toBeInTheDocument()
   })
 
   it('renders current values', () => {

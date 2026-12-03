@@ -905,7 +905,7 @@ export const SETPOINT_RANGES: Record<string, { min: number; max: number; unit: s
   comfort_temp:            { min: 15,  max: 25,  unit: '°C', label: 'Comfort Temperature',              placeholder: 'input_number.comfort_temp' },
   flow_min_temp:           { min: 20,  max: 45,  unit: '°C', label: 'Flow Minimum Temperature Entity',  placeholder: 'input_number.flow_min_temp' },
   flow_max_temp:           { min: 30,  max: 60,  unit: '°C', label: 'Flow Maximum Temperature Entity',  placeholder: 'input_number.flow_max_temp' },
-  antifrost_oat_threshold: { min: 0,   max: 15,  unit: '°C', label: 'Antifrost OAT Threshold',          placeholder: 'input_number.antifrost_oat_threshold' },
+  antifrost_oat_threshold: { min: 0,   max: 15,  unit: '°C', label: 'Winter Hold (Shoulder Mode Disable)',          placeholder: 'input_number.antifrost_oat_threshold' },
   shoulder_threshold:      { min: 0.5, max: 10,  unit: 'kW', label: 'Shoulder Shutdown Threshold',      placeholder: 'input_number.shoulder_threshold' },
   overtemp_protection:     { min: 18,  max: 30,  unit: '°C', label: 'Overtemp Protection',              placeholder: 'input_number.overtemp_protection' },
   hp_warmup_minutes:       { min: 0,   max: 60,  unit: 'min', label: 'Heat-Pump Warm-Up Time',          placeholder: 'input_number.qsh_hp_warmup' },

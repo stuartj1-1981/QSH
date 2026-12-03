@@ -2,6 +2,28 @@
 
 ## [Unreleased]
 
+## [1.6.32] — 2026-12-03
+
+### Added
+- With data sharing on, QSH now sends the daily savings measurement for the
+  whole home: energy, cost and comfort figures for QSH and for a reference
+  control. This includes days kept from before data sharing was turned on.
+  The privacy policy has changed to say so.
+
+### Changed
+- Directly controlled valves now open fully while a room is below target, and
+  the winter flow correction acts faster.
+- Ground source heat pumps now get the Winter Hold, as air source heat pumps
+  do.
+- New or reset rooms start from a thermal mass based on floor area, so the
+  flow setpoint may be higher while rooms warm up.
+
+### Fixed
+- Hot-water cycles are now recorded when the hot water ends, so pre-charge is
+  no longer inflated by overlong records.
+- A heat pump start no longer breaks the house heat-balance check when a
+  valid COP reading follows shortly after.
+
 ## [1.6.31] — 2026-11-30
 
 ### Added

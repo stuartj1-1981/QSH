@@ -1,6 +1,6 @@
 # QSH Privacy Policy
 
-**Last updated:** 26 October 2026
+**Last updated:** 2 December 2026
 
 **Data controller:** Stuart Hunt (QSH Project)
 
@@ -15,6 +15,9 @@ Settings > Data Sharing.
 When data sharing is on, QSH sends pseudonymous operational data from your installation.
 The data is used to improve the heating optimisation algorithms, and to develop and operate
 the swarm functions that QSH homes share.
+
+QSH also sends the daily savings measurement that it kept on your installation before you
+turned data sharing on (category 11 below).
 
 ### Data categories
 
@@ -56,6 +59,21 @@ the swarm functions that QSH homes share.
     of messages waiting to be sent, the time and a random identifier of each message, the
     access key that your installation uses for the QSH server, and the group of similar
     homes that the QSH server put your installation in
+11. **Savings measurement, daily** — for each day on which QSH measured its savings: the
+    energy (kWh) and the cost that QSH calculates for a reference control (the heat pump's
+    own weather compensation, as QSH models it), and the energy and the cost that QSH
+    measured; for each, how far and for how long the rooms were below their targets, in
+    degree-hours; the part of the home that the measurement covered; whether the day passed
+    QSH's comfort check, and the comfort tolerance that the check uses; whether QSH
+    controlled the heat pump that day or only observed it (shadow mode), and in shadow mode
+    the error of QSH's model; whether the reference used QSH's default curve or a curve that
+    you entered; the version of QSH's learning code; the part of the reference energy that
+    comes from rooms whose learning is not complete; and the number of days that QSH keeps.
+    The figures are for the whole home, not for a room. QSH sends the days that it keeps on
+    your installation (by default the last 400 days on which it measured), also days from
+    before you turned data sharing on. It sends each of the last 7 days every day, and each
+    older day again every 14 days. If QSH keeps so many days that more than 60 older days
+    fall on one day's turn, it sends the latest 60 and the number of the others.
 
 Indoor temperatures, target temperatures, hot-water heating and the times of events can
 indicate when a home is in use. QSH does not send the occupancy state of a room, a
@@ -67,7 +85,9 @@ schedule, or data from a presence sensor.
 - Addresses, full postcodes, or GPS coordinates
 - Room names (replaced with positional indices: room_0, room_1, ...)
 - Occupancy schedules, occupancy states, or presence detection data
-- Energy tariff rates, bills, account numbers or credentials
+- Energy tariff rates, bills, account numbers or credentials. The daily costs of the
+  savings measurement (category 11) are QSH's own calculations from energy and the price
+  QSH reads; an average price per kWh can be calculated from them
 - Data from devices that QSH does not use to control the heating
 
 Earlier versions of QSH sent the occupancy state of each room and, in some events, room

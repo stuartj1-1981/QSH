@@ -195,7 +195,7 @@ export function SeasonalTuningSettings({
       <div className="space-y-6 p-4 rounded-lg border border-[var(--border)] bg-[var(--bg-card)]">
         {antifrostReadOnly ? (
           <ControlValueDisplay
-            label="Antifrost OAT Threshold (Shoulder Mode Disable)"
+            label="Winter Hold (Shoulder Mode Disable)"
             controlSource={antifrostSource}
             internalValue={antifrostThreshold ?? 0}
             onInternalChange={() => {}}
@@ -206,8 +206,8 @@ export function SeasonalTuningSettings({
           />
         ) : (
           <Stepper
-            label="Antifrost OAT Threshold (Shoulder Mode Disable)"
-            helpText="Below this outdoor temperature, QSH maintains continuous HP operation to prevent manufacturer antifrost from seizing control."
+            label="Winter Hold (Shoulder Mode Disable)"
+            helpText="Below this outdoor temperature QSH holds winter mode: the shoulder rules do not stop the heat pump until the building is satisfied, and QSH uses its winter flow law. Hot water, the hydraulic protection and the heat pump's own controller can still stop it, and after a stop QSH waits for a margin of demand before it restarts. Applies to air source and ground source heat pumps, not to boilers."
             value={antifrostThreshold}
             unit="°C"
             min={0}

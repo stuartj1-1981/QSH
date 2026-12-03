@@ -119,7 +119,7 @@ export function ExternalSetpointSettings({ driver, onRefetch }: ExternalSetpoint
 
         <p className="text-xs text-[var(--text-muted)]">
           Entity binding on this page is a Home Assistant driver feature. On MQTT, the five remaining
-          setpoints (flow min, flow max, antifrost OAT threshold, shoulder threshold, overtemp
+          setpoints (flow min, flow max, Winter Hold threshold, shoulder threshold, overtemp
           protection) are plain configuration values on their settings pages — they have no input topics.
         </p>
       </div>
