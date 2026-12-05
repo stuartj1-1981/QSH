@@ -400,6 +400,41 @@ def set_forecast_master_enable(body: ForecastMasterEnableBody):
     return {"forecast_extension_master_enable": body.enabled}
 
 
+# ── Forecast extension act enable (INSTRUCTION-664G, 664-R1) ─────────
+
+
+class ForecastActEnableBody(BaseModel):
+    enabled: bool
+
+
+@router.get("/forecast-act-enable")
+def get_forecast_act_enable():
+    """The act key of the forecast extension (INSTRUCTION-664A). True only
+    when the in-memory value is the boolean True."""
+    config = shared_state.get_config()
+    value = bool(config.get("forecast_extension_act_enable", False) is True) if config else False
+    return {"forecast_extension_act_enable": value}
+
+
+@router.post("/forecast-act-enable")
+def set_forecast_act_enable(body: ForecastActEnableBody):
+    """Sets the act key: in memory (next cycle) and in qsh.yaml (restart).
+    While it is False, no forecast-aware controller acts on its composite
+    confidence (664A, 664B). Setting it is an owner act for the whole
+    installation; the cutover gate does not set it."""
+    config = shared_state.get_config()
+    if config is not None:
+        config["forecast_extension_act_enable"] = body.enabled
+    try:
+        read_modify_write(_update_config_key("forecast_extension_act_enable", body.enabled))
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.warning("Failed to persist forecast_extension_act_enable: %s", e)
+    logger.info("forecast_extension_act_enable set to %s via the API", body.enabled)
+    return {"forecast_extension_act_enable": body.enabled}
+
+
 # ── Internal value endpoints ──────────────────────────────────────────
 
 

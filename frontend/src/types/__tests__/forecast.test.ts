@@ -98,16 +98,21 @@ describe('Forecast Extension runtime schema validation', () => {
 
   it('CutoverGatesResponseSchema parses nested per-(controller, scope) structure', () => {
     const valid = {
-      window_cycles: 168,
-      cycles_required: 168,
+      evaluated_at: null,
+      window_s: 604800,
+      hold_required_s: 604800,
+      act_held: true,
+      pipeline_fresh: false,
+      reconciliation_counts: { reconciled: 2 },
       gates: {
         rl: {
           _global: {
             prediction_error_p95_c: 0.5,
             prediction_error_p95_threshold_c: 1.0,
             prediction_error_gate_pass: true,
-            comfort_excursions_attributable: 0,
-            comfort_gate_pass: true,
+            comfort_excursions_attributable: null,
+            comfort_gate_pass: null,
+            comfort_gate_measured: false,
             c_maturity: 0.85,
             c_maturity_threshold: 0.7,
             c_historical_min_observed: 0.6,
@@ -116,15 +121,17 @@ describe('Forecast Extension runtime schema validation', () => {
             twin_drift_flagged: false,
             twin_gate_pass: true,
             all_gates_pass: true,
-            cycles_holding: 50,
-            cycles_required: 168,
+            hold_s: 3600,
+            hold_required_s: 604800,
+            pipeline_fresh: true,
             cutover_eligible: false,
-            rationale: 'All gates passing. Cycles held: 50/168.',
+            rationale: 'All gates passing. Held: 1.0 h of 168.0 h.',
           },
         },
       },
     }
     const parsed = CutoverGatesResponseSchema.parse(valid)
-    expect(parsed.gates['rl']['_global'].cycles_holding).toBe(50)
+    expect(parsed.gates['rl']['_global'].hold_s).toBe(3600)
+    expect(parsed.reconciliation_counts['reconciled']).toBe(2)
   })
 })

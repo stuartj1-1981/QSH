@@ -1120,8 +1120,10 @@ export interface CutoverGateResult {
   prediction_error_p95_c: number | null
   prediction_error_p95_threshold_c: number
   prediction_error_gate_pass: boolean
-  comfort_excursions_attributable: number
-  comfort_gate_pass: boolean
+  // INSTRUCTION-664G — null while the act path is held (not measured).
+  comfort_excursions_attributable: number | null
+  comfort_gate_pass: boolean | null
+  comfort_gate_measured: boolean
   c_maturity: number | null
   c_maturity_threshold: number
   c_historical_min_observed: number | null
@@ -1130,16 +1132,29 @@ export interface CutoverGateResult {
   twin_drift_flagged: boolean
   twin_gate_pass: boolean
   all_gates_pass: boolean
-  cycles_holding: number
-  cycles_required: number
+  // INSTRUCTION-664G — the hold is a duration (s).
+  hold_s: number
+  hold_required_s: number
+  pipeline_fresh: boolean
   cutover_eligible: boolean
   rationale: string
 }
 
 export interface CutoverGatesResponse {
-  window_cycles: number
-  cycles_required: number
+  // INSTRUCTION-664G — the last background evaluation (epoch s), or null
+  // before the first; the window and the hold are durations (s).
+  evaluated_at: number | null
+  window_s: number
+  hold_required_s: number
+  act_held: boolean
+  pipeline_fresh: boolean
   gates: Record<string, Record<string, CutoverGateResult>>
+  reconciliation_counts: Record<string, number>
+}
+
+// INSTRUCTION-664H — GET /api/control/forecast-act-enable.
+export interface ForecastActEnableResponse {
+  forecast_extension_act_enable: boolean
 }
 
 export interface FallbackCountsResponse {

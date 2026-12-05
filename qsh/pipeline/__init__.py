@@ -17,6 +17,7 @@ from typing import List, Tuple
 
 from qsh.paths import find_state_file
 from .context import CycleContext
+from ..forecast_history import get_default_store
 from .controller import Controller
 from .cycle_protection import CycleProtectionGate, CycleProtectionState
 from .orchestrator import run_cycle, save_pipeline_state, restore_pipeline_state
@@ -704,6 +705,9 @@ def build_pipeline(config, **kwargs) -> Tuple[List[Controller], AuxiliaryOutputC
         MVController(config=config),
         HistorianController(
             room_control_state=room_control_state,
+            # INSTRUCTION-664E (D1, FI-54) — the store that the confidence,
+            # the bias and the gate read.
+            forecast_history_store=get_default_store(),
         ),
         # INSTRUCTION-264 V3 — CompositeConfidenceController writes
         # ctx.composite_confidence per cycle for State V1 §6.3. Position

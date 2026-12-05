@@ -83,6 +83,10 @@ vi.mock('../../hooks/useCutoverGates', () => ({
   useCutoverGates: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
 }))
 
+vi.mock('../../hooks/useForecastActEnable', () => ({
+  useForecastActEnable: () => ({ value: false, loading: false, error: null, refetch: vi.fn() }),
+}))
+
 vi.mock('../../hooks/useFallbackCounts', () => ({
   useFallbackCounts: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
 }))

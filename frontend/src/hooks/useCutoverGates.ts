@@ -9,7 +9,9 @@ interface UseCutoverGatesResult {
   refetch: () => void
 }
 
-export function useCutoverGates(windowCycles: number = 168): UseCutoverGatesResult {
+// INSTRUCTION-664G — the route takes no window; the gate is evaluated in
+// the background with a window of 7 days.
+export function useCutoverGates(): UseCutoverGatesResult {
   const [data, setData] = useState<CutoverGatesResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -20,10 +22,7 @@ export function useCutoverGates(windowCycles: number = 168): UseCutoverGatesResu
   useEffect(() => {
     const controller = new AbortController()
     queueMicrotask(() => setLoading(true))
-    fetch(
-      apiUrl(`api/forecast/cutover-gates?window_cycles=${windowCycles}`),
-      { signal: controller.signal },
-    )
+    fetch(apiUrl('api/forecast/cutover-gates'), { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`GET /api/forecast/cutover-gates failed: ${r.status}`)
         return r.json()
@@ -39,7 +38,7 @@ export function useCutoverGates(windowCycles: number = 168): UseCutoverGatesResu
         setLoading(false)
       })
     return () => controller.abort()
-  }, [trigger, windowCycles])
+  }, [trigger])
 
   return { data, loading, error, refetch }
 }

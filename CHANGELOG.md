@@ -2,6 +2,29 @@
 
 ## [Unreleased]
 
+## [1.6.33] — 2026-12-05
+
+### Added
+- A **Forecast Acts** switch on the Forecast page, off by default. While it
+  is off, forecasts are recorded and checked but change no decision that
+  scales with forecast confidence.
+
+### Changed
+- With the defrost margin control enabled, QSH now learns a clean-coil limit
+  from steady running. In the optimise and aggressive modes it can also limit
+  heat output outside planned warm-ups.
+
+### Fixed
+- Forecast predictions are now checked against measurements, and the cutover
+  gates are timed over 7 days instead of counting visits to the Forecast
+  page.
+- The savings measurement counted each 30-second cycle as 5 minutes, so
+  energy and money read about ten times too high. Days recorded before this
+  release are kept but no longer claim savings.
+- The same error in the daily energy that an alarm compares is fixed.
+- The passive-cooling prediction now waits for a learned thermal mass and
+  uses a solar output learned for each hour.
+
 ## [1.6.32] — 2026-12-03
 
 ### Added
