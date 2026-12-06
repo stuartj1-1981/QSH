@@ -5,11 +5,13 @@ import { useState } from 'react'
 import { useLive } from '../hooks/useLive'
 import { useFeatureFlags } from '../hooks/useFeatureFlags'
 import { useCutoverGates } from '../hooks/useCutoverGates'
+import { useForecastActEnable } from '../hooks/useForecastActEnable'
 import { useFallbackCounts } from '../hooks/useFallbackCounts'
 import { useAlarms } from '../hooks/useAlarms'
 import { useReconciliation } from '../hooks/useReconciliation'
 import { useHistorianQuery } from '../hooks/useHistorian'
 import { MasterEnableToggle } from '../components/forecast/MasterEnableToggle'
+import { ActEnableToggle } from '../components/forecast/ActEnableToggle'
 import { ForecastStatePanel } from '../components/forecast/ForecastStatePanel'
 import { PassiveRecoveryPanel } from '../components/forecast/PassiveRecoveryPanel'
 import { PredictionRecordsTable } from '../components/forecast/PredictionRecordsTable'
@@ -34,6 +36,7 @@ export function Forecast() {
     .sort((a, b) => a.localeCompare(b))
 
   const { data: ffData, refetch: refetchFlags } = useFeatureFlags()
+  const { value: actEnable, refetch: refetchAct } = useForecastActEnable()
 
   const { data: gatesData, loading: gatesLoading, error: gatesError } = useCutoverGates()
 
@@ -63,7 +66,10 @@ export function Forecast() {
             Settings, status, and learning progress for forecast-aware heating decisions.
           </p>
         </div>
-        <MasterEnableToggle value={ffData?.master_enable ?? false} onChange={refetchFlags} />
+        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <MasterEnableToggle value={ffData?.master_enable ?? false} onChange={refetchFlags} />
+          <ActEnableToggle value={actEnable} onChange={refetchAct} />
+        </div>
       </div>
 
       {/* View 1 — Forecast State + In-Flight Prediction Records */}

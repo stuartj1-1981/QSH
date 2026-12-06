@@ -54,8 +54,9 @@ export const CutoverGateResultSchema = z.object({
   prediction_error_p95_c: z.number().nullable(),
   prediction_error_p95_threshold_c: z.number(),
   prediction_error_gate_pass: z.boolean(),
-  comfort_excursions_attributable: z.number(),
-  comfort_gate_pass: z.boolean(),
+  comfort_excursions_attributable: z.number().nullable(),
+  comfort_gate_pass: z.boolean().nullable(),
+  comfort_gate_measured: z.boolean(),
   c_maturity: z.number().nullable(),
   c_maturity_threshold: z.number(),
   c_historical_min_observed: z.number().nullable(),
@@ -64,16 +65,21 @@ export const CutoverGateResultSchema = z.object({
   twin_drift_flagged: z.boolean(),
   twin_gate_pass: z.boolean(),
   all_gates_pass: z.boolean(),
-  cycles_holding: z.number(),
-  cycles_required: z.number(),
+  hold_s: z.number(),
+  hold_required_s: z.number(),
+  pipeline_fresh: z.boolean(),
   cutover_eligible: z.boolean(),
   rationale: z.string(),
 })
 
 export const CutoverGatesResponseSchema = z.object({
-  window_cycles: z.number(),
-  cycles_required: z.number(),
+  evaluated_at: z.number().nullable(),
+  window_s: z.number(),
+  hold_required_s: z.number(),
+  act_held: z.boolean(),
+  pipeline_fresh: z.boolean(),
   gates: z.record(z.string(), z.record(z.string(), CutoverGateResultSchema)),
+  reconciliation_counts: z.record(z.string(), z.number()),
 })
 
 export const FallbackCountsResponseSchema = z.object({

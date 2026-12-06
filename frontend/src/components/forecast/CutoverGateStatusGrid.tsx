@@ -9,7 +9,9 @@ interface CutoverGateStatusGridProps {
   error: string | null
 }
 
-function GateDot({ pass, label, noData }: { pass: boolean; label: string; noData?: boolean }) {
+function GateDot({
+  pass, label, noData, noDataTitle,
+}: { pass: boolean; label: string; noData?: boolean; noDataTitle?: string }) {
   if (noData) {
     return (
       <span
@@ -17,7 +19,7 @@ function GateDot({ pass, label, noData }: { pass: boolean; label: string; noData
           'inline-flex items-center justify-center w-7 h-5 rounded text-xs',
           'bg-[var(--bg-card)] text-[var(--text-muted)] border border-[var(--border)]',
         )}
-        title={`${label}: no data`}
+        title={noDataTitle ?? `${label}: no data`}
       >
         <Minus size={12} />
       </span>
@@ -50,15 +52,38 @@ export function CutoverGateStatusGrid({
         Each forecast-using controller has to prove its decisions are safe before
         it is allowed to act on the forecast. Four gates (forecast accuracy,
         comfort outcome, composite confidence, twin agreement) must all pass for
-        a sustained number of cycles. While a controller is still holding short
-        of those gates the forecast feeds in as observation only — the
-        deterministic answer is what runs the system. Once a controller's row
-        shows ELIGIBLE, forecast influence is permitted on that controller's
-        decisions, including the occupancy and away-mode setbacks that route
-        through it.
+        a sustained time. The gates are evaluated in the background every 5
+        minutes. ELIGIBLE shows that a controller's forecast has proved
+        itself; it changes nothing by itself. The forecast changes decisions
+        only when Forecast Acts is on, which is your decision for the whole
+        installation.
       </p>
       <div className="text-xs text-[var(--text-muted)] mb-2">
-        Window: {data.window_cycles} cycles. Required hold: {data.cycles_required} cycles.
+        Window: {(data.window_s / 86400).toFixed(1)} days. Required hold:{' '}
+        {(data.hold_required_s / 3600).toFixed(1)} h.{' '}
+        {data.evaluated_at === null
+          ? 'Not yet evaluated.'
+          : `Last evaluated: ${new Date(data.evaluated_at * 1000).toLocaleTimeString()}.`}
+      </div>
+      {data.act_held && (
+        <div className="text-xs text-[var(--text-muted)] mb-2" data-testid="comfort-not-measured">
+          Comfort is not measured while Forecast Acts is off: while the forecast
+          changes no decision, no comfort excursion can be attributed to it.
+        </div>
+      )}
+      {data.evaluated_at !== null && !data.pipeline_fresh && (
+        <div className="text-xs text-red-500 mb-2" role="status">
+          No control cycle in the last 10 minutes: the hold does not grow.
+        </div>
+      )}
+      <div className="text-xs text-[var(--text-muted)] mb-2" data-testid="reconciliation-counts">
+        Predictions checked:{' '}
+        {Object.keys(data.reconciliation_counts).length === 0
+          ? 'none yet.'
+          : Object.entries(data.reconciliation_counts)
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`)
+              .join(', ') + '.'}
       </div>
       <div className="overflow-x-auto -mx-4 px-4 sm:mx-0 sm:px-0">
         <div className="min-w-[480px]">
@@ -85,11 +110,16 @@ export function CutoverGateStatusGrid({
                   <div className="flex items-center gap-2 py-1 text-sm">
                     <span className="w-32 text-[var(--text-muted)]">{scope}</span>
                     <GateDot pass={gate.prediction_error_gate_pass} label="err" noData={gate.prediction_error_p95_c === null} />
-                    <GateDot pass={gate.comfort_gate_pass} label="cmf" />
+                    <GateDot
+                      pass={gate.comfort_gate_pass === true}
+                      label="cmf"
+                      noData={!gate.comfort_gate_measured}
+                      noDataTitle="cmf: not measured while Forecast Acts is off"
+                    />
                     <GateDot pass={gate.composite_confidence_gate_pass} label="cnf" />
                     <GateDot pass={gate.twin_gate_pass} label="twn" />
                     <span className="ml-2 text-[var(--text-muted)]">
-                      {gate.cycles_holding} / {gate.cycles_required}
+                      {(gate.hold_s / 3600).toFixed(1)} h / {(gate.hold_required_s / 3600).toFixed(1)} h
                     </span>
                     {gate.cutover_eligible && (
                       <span className="ml-2 px-2 py-0.5 bg-green-500 text-white text-xs rounded">

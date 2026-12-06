@@ -58,6 +58,10 @@ vi.mock('../../hooks/useCutoverGates', () => ({
   useCutoverGates: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
 }))
 
+vi.mock('../../hooks/useForecastActEnable', () => ({
+  useForecastActEnable: () => ({ value: false, loading: false, error: null, refetch: vi.fn() }),
+}))
+
 vi.mock('../../hooks/useFallbackCounts', () => ({
   useFallbackCounts: () => ({ data: null, loading: false, error: null, refetch: vi.fn() }),
 }))
@@ -77,6 +81,11 @@ vi.mock('../../hooks/useHistorian', () => ({
 import { Forecast } from '../Forecast'
 
 describe('Forecast page', () => {
+  it('shows the act toggle beside the master toggle (664H)', () => {
+    render(<Forecast />)
+    expect(screen.getByRole('button', { name: 'Forecast acts' })).toHaveTextContent('OFF')
+  })
+
   it('renders without crashing', () => {
     render(<Forecast />)
     expect(screen.getByText('Forecast Extension')).toBeInTheDocument()

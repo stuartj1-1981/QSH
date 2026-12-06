@@ -23,7 +23,8 @@ ForecastHistoryStore.iter_observations accessor (no private access).
 
 import logging
 import math
-from typing import Any, Dict, List, Optional, Tuple
+import threading
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 from fastapi import APIRouter, HTTPException
@@ -166,13 +167,6 @@ def patch_feature_flag(controller: str, room: str, body: FeatureFlagPatch):
             "(controller=%s, room=%s): %s", controller, room, exc,
         )
 
-    # V2 MEDIUM-1 — invalidate cutover-gate cache on flag flip.
-    try:
-        from qsh.api.cutover_gate_tracker import get_cutover_gate_tracker
-        get_cutover_gate_tracker().invalidate_cache()
-    except Exception as exc:
-        logger.debug("Failed to invalidate cutover-gate cache on PATCH: %s", exc)
-
     # V2 LOW — process-restart-once WARN reminder.
     global _first_patch_warn_emitted
     if not _first_patch_warn_emitted:
@@ -194,16 +188,85 @@ def patch_feature_flag(controller: str, room: str, body: FeatureFlagPatch):
     }
 
 
-@router.get("/cutover-gates")
-def get_cutover_gates(window_cycles: int = 168):
-    """Returns the cutover-gate status per (controller, scope) per design §6.2."""
+# INSTRUCTION-664G (D4, 664-R3) — the gate is evaluated by a background
+# thread at a fixed period, never in the control loop and never by a page
+# read. The window and the hold are durations.
+GATE_EVAL_PERIOD_S = 300.0
+CUTOVER_WINDOW_S_DEFAULT = 7 * 86400.0
+CUTOVER_HOLD_S_DEFAULT = 7 * 86400.0
+
+_reconciliation_counts_source: Optional[Callable[[], dict]] = None
+
+COMFORT_NOT_MEASURED = "Comfort not measured while forecast acts are off."
+_evaluator_thread: Optional[threading.Thread] = None
+_evaluator_stop = threading.Event()
+
+
+def set_reconciliation_counts_source(source: Optional[Callable[[], dict]]) -> None:
+    """main.py gives the historian's reconciliation counts (664E) to the route."""
+    global _reconciliation_counts_source
+    _reconciliation_counts_source = source
+
+
+def _positive_s(config: dict, key: str, default: float) -> float:
+    """A duration key of the configuration; a bool, a value that is not a
+    finite number above 0, or an absent key gives the default."""
+    value = config.get(key, default)
+    if isinstance(value, bool):
+        return default
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        return default
+    return value if math.isfinite(value) and value > 0.0 else default
+
+
+def _pipeline_fresh(snapshot: Any, now: float, max_age_s: float) -> bool:
+    """INSTRUCTION-664G (review Q2) — True when the control loop published a
+    cycle within max_age_s of now. The hold does not grow on rows that no
+    longer move."""
+    try:
+        ts = float(getattr(snapshot, "timestamp", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(ts) and ts > 0.0 and 0.0 <= now - ts <= float(max_age_s)
+
+
+def _act_held(config: dict) -> bool:
+    """INSTRUCTION-664G (review M2, ruling 664-R6) — the act path of 664A is
+    held. While it is held, Alarm A attributes no feature, so the comfort
+    gate measures nothing."""
+    from types import SimpleNamespace
+
+    from qsh.forecast_confidence import act_enable
+
+    return not act_enable(SimpleNamespace(config=config))
+
+
+def _reconciliation_counts() -> Dict[str, int]:
+    source = _reconciliation_counts_source
+    if source is None:
+        return {}
+    try:
+        return {str(k): int(v) for k, v in dict(source()).items()}
+    except Exception:
+        return {}
+
+
+def evaluate_cutover_gates_once(
+    now_ts: Optional[float] = None, period_s: float = GATE_EVAL_PERIOD_S,
+) -> dict:
+    """One evaluation of every (controller, scope) gate. Updates each hold
+    and stores the result for the read-only route."""
     from qsh.api.state import shared_state
     from qsh.forecast_history import get_default_store as _get_history_store
     from qsh.api.cutover_gate_tracker import get_cutover_gate_tracker
+    from qsh.pipeline.context import nominal_cycle_s
 
     config = shared_state.get_config() or {}
     rooms = sorted((config.get("rooms", {}) or {}).keys())
-    cycles_required = int(config.get("forecast_cutover_window_cycles", 168))
+    window_s = _positive_s(config, "forecast_cutover_window_s", CUTOVER_WINDOW_S_DEFAULT)
+    hold_required_s = _positive_s(config, "forecast_cutover_hold_s", CUTOVER_HOLD_S_DEFAULT)
     error_threshold_c = float(config.get("forecast_cutover_error_threshold_c", 1.0))
     c_maturity_threshold = float(
         config.get("forecast_cutover_c_maturity_threshold", 0.7)
@@ -211,31 +274,26 @@ def get_cutover_gates(window_cycles: int = 168):
     c_historical_threshold = float(
         config.get("forecast_cutover_c_historical_threshold", 0.5)
     )
-    cycle_period_s = float(config.get("update_interval_s", 300))
-
-    tracker = get_cutover_gate_tracker()
-    now_ts = clock.now()
-    cached = tracker.get_cached_gates(now_ts, cycle_period_s)
-    if cached is not None:
-        return cached
+    # The helpers read a window in cycles of the nominal period (664C).
+    window_cycles = max(1, int(round(window_s / nominal_cycle_s(config))))
+    now = float(clock.now() if now_ts is None else now_ts)
 
     sysid_state = shared_state.get_sysid()
     history_store = _get_history_store()
     snapshot = shared_state.get_snapshot()
-    # INSTRUCTION-565C — one reconciliation read per uncached computation,
-    # shared by every (controller, scope) error gate below.
-    recon_rows = _read_reconciliation_rows(window_cycles, cycle_period_s) or []
+    recon_rows = _read_reconciliation_rows(window_cycles, nominal_cycle_s(config)) or []
+    max_step_s = 2.0 * float(period_s)
+    held = _act_held(config)
+    fresh = _pipeline_fresh(snapshot, now, max_step_s)
 
     out: Dict[str, Dict[str, Dict[str, Any]]] = {}
     for controller in FORECAST_AWARE_CONTROLLERS:
         out[controller] = {}
-        scopes = list(rooms) + ["_global"]
-        for scope in scopes:
+        for scope in list(rooms) + ["_global"]:
             out[controller][scope] = _compute_one_gate(
                 controller=controller,
                 scope=scope,
                 rooms=rooms,
-                cycles_required=cycles_required,
                 error_threshold_c=error_threshold_c,
                 c_maturity_threshold=c_maturity_threshold,
                 c_historical_threshold=c_historical_threshold,
@@ -244,24 +302,91 @@ def get_cutover_gates(window_cycles: int = 168):
                 history_store=history_store,
                 snapshot=snapshot,
                 recon_rows=recon_rows,
+                now_ts=now,
+                hold_required_s=hold_required_s,
+                max_step_s=max_step_s,
+                act_held=held,
+                pipeline_fresh=fresh,
             )
 
     response = {
-        "window_cycles": window_cycles,
-        "cycles_required": cycles_required,
+        "evaluated_at": now,
+        "window_s": window_s,
+        "hold_required_s": hold_required_s,
+        "act_held": held,
+        "pipeline_fresh": fresh,
         "gates": out,
     }
-    tracker.set_cached_gates(now_ts, response)
+    get_cutover_gate_tracker().set_last_result(response)
+    return response
+
+
+def _evaluator_loop(period_s: float) -> None:
+    while not _evaluator_stop.is_set():
+        try:
+            evaluate_cutover_gates_once(period_s=period_s)
+        except Exception as exc:  # an exception handler: each one is an event
+            logger.warning("cutover-gate evaluation failed: %s", exc)
+        _evaluator_stop.wait(period_s)
+
+
+def start_cutover_gate_evaluator(period_s: float = GATE_EVAL_PERIOD_S) -> threading.Thread:
+    """Starts the background evaluator once per process; returns its thread."""
+    global _evaluator_thread
+    if _evaluator_thread is not None and _evaluator_thread.is_alive():
+        return _evaluator_thread
+    _evaluator_stop.clear()
+    _evaluator_thread = threading.Thread(
+        target=_evaluator_loop, args=(float(period_s),),
+        name="qsh-cutover-gates", daemon=True,
+    )
+    _evaluator_thread.start()
+    return _evaluator_thread
+
+
+def stop_cutover_gate_evaluator(timeout_s: float = 5.0) -> None:
+    """Stops the evaluator (tests and shutdown)."""
+    global _evaluator_thread
+    _evaluator_stop.set()
+    if _evaluator_thread is not None:
+        _evaluator_thread.join(timeout_s)
+    _evaluator_thread = None
+
+
+@router.get("/cutover-gates")
+def get_cutover_gates():
+    """The cutover-gate status of the last background evaluation, per
+    (controller, scope), per design §6.2. Read-only: a read changes no hold
+    (INSTRUCTION-664G). Before the first evaluation, gates is empty and
+    evaluated_at is null."""
+    from qsh.api.state import shared_state
+    from qsh.api.cutover_gate_tracker import get_cutover_gate_tracker
+
+    last = get_cutover_gate_tracker().get_last_result()
+    if last is None:
+        config = shared_state.get_config() or {}
+        last = {
+            "evaluated_at": None,
+            "window_s": _positive_s(config, "forecast_cutover_window_s", CUTOVER_WINDOW_S_DEFAULT),
+            "hold_required_s": _positive_s(config, "forecast_cutover_hold_s", CUTOVER_HOLD_S_DEFAULT),
+            "act_held": _act_held(config),
+            "pipeline_fresh": False,
+            "gates": {},
+        }
+    response = dict(last)
+    response["reconciliation_counts"] = _reconciliation_counts()
     return response
 
 
 def _compute_one_gate(
     *,
     controller: str, scope: str, rooms: List[str],
-    cycles_required: int, error_threshold_c: float,
+    error_threshold_c: float,
     c_maturity_threshold: float, c_historical_threshold: float,
     window_cycles: int, sysid_state, history_store, snapshot,
     recon_rows: Optional[List[Dict[str, Any]]] = None,
+    now_ts: float, hold_required_s: float, max_step_s: float,
+    act_held: bool = False, pipeline_fresh: bool = True,
 ) -> Dict[str, Any]:
     """Single (controller, scope) gate evaluation per design §6.2."""
     from qsh.api.cutover_gate_tracker import get_cutover_gate_tracker
@@ -270,9 +395,15 @@ def _compute_one_gate(
         controller, scope, error_threshold_c, window_cycles, history_store,
         rows=recon_rows,
     )
-    comfort_excursions, comfort_gate_pass = _evaluate_comfort_gate(
-        controller, scope, window_cycles, history_store, snapshot,
-    )
+    # INSTRUCTION-664G (review M2, ruling 664-R6) — while the act path is
+    # held, the comfort gate is not measured and is outside the test.
+    comfort_measured = not act_held
+    comfort_excursions: Optional[int] = None
+    comfort_gate_pass: Optional[bool] = None
+    if comfort_measured:
+        comfort_excursions, comfort_gate_pass = _evaluate_comfort_gate(
+            controller, scope, window_cycles, history_store, snapshot, rooms=rooms,
+        )
     c_mat, c_hist_min, conf_gate_pass = _evaluate_composite_confidence_gate(
         controller, scope, rooms, c_maturity_threshold, c_historical_threshold,
         sysid_state, history_store,
@@ -280,11 +411,17 @@ def _compute_one_gate(
     twin_drift_flagged, twin_gate_pass = _evaluate_twin_gate(scope, snapshot)
 
     all_pass = bool(
-        error_gate_pass and comfort_gate_pass and conf_gate_pass and twin_gate_pass
+        error_gate_pass and conf_gate_pass and twin_gate_pass
+        and (comfort_gate_pass if comfort_measured else True)
     )
     tracker = get_cutover_gate_tracker()
-    cycles_holding = tracker.cycles_holding(controller, scope, all_pass)
-    cutover_eligible = all_pass and (cycles_holding >= cycles_required)
+    if pipeline_fresh:
+        hold_s = tracker.update_hold(controller, scope, all_pass, now_ts, max_step_s)
+    else:
+        # Review Q2 — no pipeline cycle within the step: the hold neither
+        # grows nor resets.
+        hold_s = tracker.get_hold_s(controller, scope)
+    cutover_eligible = all_pass and pipeline_fresh and (hold_s >= hold_required_s)
 
     return {
         "prediction_error_p95_c": p95_error,
@@ -292,6 +429,7 @@ def _compute_one_gate(
         "prediction_error_gate_pass": error_gate_pass,
         "comfort_excursions_attributable": comfort_excursions,
         "comfort_gate_pass": comfort_gate_pass,
+        "comfort_gate_measured": comfort_measured,
         "c_maturity": c_mat,
         "c_maturity_threshold": c_maturity_threshold,
         "c_historical_min_observed": c_hist_min,
@@ -300,13 +438,17 @@ def _compute_one_gate(
         "twin_drift_flagged": twin_drift_flagged,
         "twin_gate_pass": twin_gate_pass,
         "all_gates_pass": all_pass,
-        "cycles_holding": cycles_holding,
-        "cycles_required": cycles_required,
+        "hold_s": hold_s,
+        "hold_required_s": hold_required_s,
+        "pipeline_fresh": pipeline_fresh,
         "cutover_eligible": cutover_eligible,
         "rationale": _gate_rationale(
-            error_gate_pass, comfort_gate_pass, conf_gate_pass, twin_gate_pass,
-            cycles_holding, cycles_required,
+            error_gate_pass, bool(comfort_gate_pass) if comfort_measured else True,
+            conf_gate_pass, twin_gate_pass,
+            hold_s, hold_required_s,
             error_no_data=(p95_error is None),
+            comfort_measured=comfort_measured, pipeline_fresh=pipeline_fresh,
+            max_step_s=max_step_s,
         ),
     }
 
@@ -373,9 +515,11 @@ def _evaluate_prediction_error_gate(
     if rows is None:
         from qsh.api.state import shared_state
 
+        from qsh.pipeline.context import nominal_cycle_s
+
         config = shared_state.get_config() or {}
         rows = _read_reconciliation_rows(
-            window_cycles, float(config.get("update_interval_s", 300)),
+            window_cycles, nominal_cycle_s(config),
         )
         if rows is None:
             return (None, False)
@@ -409,6 +553,7 @@ def _evaluate_prediction_error_gate(
 
 def _evaluate_comfort_gate(
     controller: str, scope: str, window_cycles: int, history_store, snapshot,
+    *, rooms: Optional[List[str]] = None,
 ) -> Tuple[int, bool]:
     """Counts attributable Alarm A events per design §6.2 attribution rule.
 
@@ -430,39 +575,49 @@ def _evaluate_comfort_gate(
         return (0, False)
 
     config = shared_state.get_config() or {}
-    cycle_period_s = float(config.get("update_interval_s", 300))
+    # INSTRUCTION-664C — the nominal cycle period (664-R2).
+    from qsh.pipeline.context import nominal_cycle_s
+
+    cycle_period_s = nominal_cycle_s(config)
     window_seconds = window_cycles * cycle_period_s
 
-    try:
-        result = historian.query(
-            measurement="qsh_alarm_event",
-            fields=["payload_json"],
-            time_from=f"-{int(window_seconds)}s",
-            time_to="now()",
-            room=None if scope == "_global" else scope,
-            aggregation="last",
-            interval="1m",
+    # INSTRUCTION-664G (D8) — the _global scope reads each room in turn: a
+    # room-scoped query returns Alarm A only.
+    if scope == "_global":
+        query_rooms = list(rooms) if rooms is not None else sorted(
+            (config.get("rooms", {}) or {}).keys()
         )
-        points = result.get("points", []) if result else []
-    except Exception as exc:
-        logger.warning("_evaluate_comfort_gate: historian query failed: %s", exc)
-        return (0, False)
+    else:
+        query_rooms = [scope]
 
     attributable_count = 0
-    for p in points:
-        if scope == "_global":
-            continue
-        payload_str = p.get("payload_json")
+    for query_room in query_rooms:
         try:
-            payload = (
-                json.loads(payload_str)
-                if isinstance(payload_str, str) else payload_str
+            result = historian.query(
+                measurement="qsh_alarm_event",
+                fields=["payload_json"],
+                time_from=f"-{int(window_seconds)}s",
+                time_to="now()",
+                room=query_room,
+                aggregation="last",
+                interval="1m",
             )
-        except Exception:
-            continue
-        active_features = (payload or {}).get("currently_active_features", []) or []
-        if controller in active_features:
-            attributable_count += 1
+            points = result.get("points", []) if result else []
+        except Exception as exc:
+            logger.warning("_evaluate_comfort_gate: historian query failed: %s", exc)
+            return (0, False)
+        for p in points:
+            payload_str = p.get("payload_json")
+            try:
+                payload = (
+                    json.loads(payload_str)
+                    if isinstance(payload_str, str) else payload_str
+                )
+            except Exception:
+                continue
+            active_features = (payload or {}).get("currently_active_features", []) or []
+            if controller in active_features:
+                attributable_count += 1
 
     return (attributable_count, attributable_count == 0)
 
@@ -486,10 +641,15 @@ def _evaluate_composite_confidence_gate(
     if sysid_state is None or not getattr(sysid_state, "rooms", None):
         return (None, None, False)
 
-    obs_counts = [
-        getattr(params, "u_observations", 0)
-        for params in sysid_state.rooms.values()
-    ]
+    # INSTRUCTION-664G (D6) — a room scope reads its own room; _global
+    # reads the house minimum.
+    if scope != "_global" and scope in sysid_state.rooms:
+        obs_counts = [getattr(sysid_state.rooms[scope], "u_observations", 0)]
+    else:
+        obs_counts = [
+            getattr(params, "u_observations", 0)
+            for params in sysid_state.rooms.values()
+        ]
     if not obs_counts:
         return (None, None, False)
 
@@ -555,13 +715,23 @@ def _evaluate_twin_gate(scope: str, snapshot) -> Tuple[bool, bool]:
 
 def _gate_rationale(
     error_pass: bool, comfort_pass: bool, conf_pass: bool, twin_pass: bool,
-    cycles_holding: int, cycles_required: int,
-    *, error_no_data: bool = False,
+    hold_s: float, hold_required_s: float,
+    *, error_no_data: bool = False, comfort_measured: bool = True,
+    pipeline_fresh: bool = True, max_step_s: float = 600.0,
 ) -> str:
+    held = f"Held: {hold_s / 3600.0:.1f} h of {hold_required_s / 3600.0:.1f} h."
+    notes = []
+    if not comfort_measured:
+        notes.append(COMFORT_NOT_MEASURED)
+    if not pipeline_fresh:
+        notes.append(
+            f"No pipeline cycle in the last {max_step_s / 60.0:.0f} min: the hold does not grow."
+        )
+    tail = " ".join([held] + notes)
     failed = []
     if not error_pass and not error_no_data:
         failed.append("prediction-error")
-    if not comfort_pass:
+    if comfort_measured and not comfort_pass:
         failed.append("comfort")
     if not conf_pass:
         failed.append("composite-confidence")
@@ -573,22 +743,13 @@ def _gate_rationale(
         ]
         if failed:
             parts.append(f"Failing gates: {', '.join(failed)}.")
-        parts.append(f"Cycles held: {cycles_holding}/{cycles_required}.")
+        parts.append(tail)
         return " ".join(parts)
     if failed:
-        return (
-            f"Failing gates: {', '.join(failed)}. "
-            f"Cycles held: {cycles_holding}/{cycles_required}."
-        )
-    if cycles_holding < cycles_required:
-        return (
-            f"All gates passing. Cycles held: {cycles_holding}/{cycles_required} "
-            f"(need {cycles_required - cycles_holding} more)."
-        )
-    return (
-        f"Cutover eligible. All gates held for {cycles_holding} cycles "
-        f"(>= {cycles_required})."
-    )
+        return f"Failing gates: {', '.join(failed)}. {tail}"
+    if hold_s < hold_required_s or not pipeline_fresh:
+        return f"All gates passing. {tail}"
+    return " ".join([f"Cutover eligible. All gates held for {hold_s / 3600.0:.1f} h."] + notes)
 
 
 @router.get("/fallback-counts")
