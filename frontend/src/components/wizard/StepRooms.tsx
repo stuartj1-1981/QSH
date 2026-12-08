@@ -4,7 +4,8 @@ import { EntityPicker } from './EntityPicker'
 import { TopicPicker } from './TopicPicker'
 import { TopicDiscoveryPanel } from './TopicDiscoveryPanel'
 import { OccupancyFields } from '../OccupancyFields'
-import { WINDOW, WINDOW_MQTT } from '../../lib/helpText'
+import { TRV_LIMITS, WINDOW, WINDOW_MQTT } from '../../lib/helpText'
+import { limitFromInput, limitsNotice, limitToInput } from '../../lib/trvSetpointLimits'
 import { HelpTip } from '../HelpTip'
 import { windowInvert, windowJsonPath, windowTopic, writeWindowTopic } from '../../lib/mqttWindowTopic'
 import { readbackJsonPath, readbackTopic, readbackTopics } from '../../lib/mqttTrvReadback'
@@ -738,6 +739,36 @@ export function StepRooms({ config, onUpdate }: StepRoomsProps) {
                           scanResults={mqttScanResults}
                         />
                       )}
+                      {/* INSTRUCTION-669D — the Type 2 output topics
+                          (INSTRUCTION-669C). A list of two or more is shown, not changed. */}
+                      {topicsOf(room.mqtt_topics?.valve_closing_degree).length >= 2 ? (
+                        <MultiTopicNote
+                          label="Valve Closing Degree (optional)"
+                          topics={topicsOf(room.mqtt_topics?.valve_closing_degree)}
+                          testId={`${name}-wizard-valve-closing-list`}
+                        />
+                      ) : (
+                        <TopicPicker
+                          label="Valve Closing Degree (optional)"
+                          value={topicsOf(room.mqtt_topics?.valve_closing_degree)[0] ?? ''}
+                          onChange={(v) => updateRoomMqttTopic(name, 'valve_closing_degree', v)}
+                          scanResults={mqttScanResults}
+                        />
+                      )}
+                      {topicsOf(room.mqtt_topics?.trv_external_temperature).length >= 2 ? (
+                        <MultiTopicNote
+                          label="TRV External Temperature (optional)"
+                          topics={topicsOf(room.mqtt_topics?.trv_external_temperature)}
+                          testId={`${name}-wizard-trv-external-list`}
+                        />
+                      ) : (
+                        <TopicPicker
+                          label="TRV External Temperature (optional)"
+                          value={topicsOf(room.mqtt_topics?.trv_external_temperature)[0] ?? ''}
+                          onChange={(v) => updateRoomMqttTopic(name, 'trv_external_temperature', v)}
+                          scanResults={mqttScanResults}
+                        />
+                      )}
                       {/* INSTRUCTION-627B — the topic on which the TRV reports
                           its setpoint. A list of two or more is shown, not changed. */}
                       {readbackTopics(room.mqtt_topics?.trv_setpoint_readback).length >= 2 ? (
@@ -760,6 +791,67 @@ export function StepRooms({ config, onUpdate }: StepRoomsProps) {
                           scanResults={mqttScanResults}
                         />
                       )}
+                      {/* INSTRUCTION-668C — the topic on which the TRV reports
+                          the temperature at its own head (INSTRUCTION-668B).
+                          A list of two or more is shown, not changed. */}
+                      {readbackTopics(room.mqtt_topics?.trv_temperature).length >= 2 ? (
+                        <div data-testid={`${name}-wizard-trv-temperature-list`}>
+                          <label className="block text-sm font-medium text-[var(--text)] mb-1">
+                            TRV Temperature (optional)
+                          </label>
+                          <p className="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--text-muted)]">
+                            Topics set: {readbackTopics(room.mqtt_topics?.trv_temperature).join(', ')}.
+                            Change this list in the configuration file.
+                          </p>
+                        </div>
+                      ) : (
+                        <TopicPicker
+                          label="TRV Temperature (optional)"
+                          value={readbackTopic(room.mqtt_topics?.trv_temperature)}
+                          format={readbackJsonPath(room.mqtt_topics?.trv_temperature) ? 'json' : undefined}
+                          jsonPath={readbackJsonPath(room.mqtt_topics?.trv_temperature) || undefined}
+                          onChange={(v, fmt, jp) => updateRoomMqttTopic(name, 'trv_temperature', v, fmt, jp)}
+                          scanResults={mqttScanResults}
+                        />
+                      )}
+                      {/* INSTRUCTION-669D — the setpoint limits of the room's TRV
+                          (INSTRUCTION-669B). Empty leaves the key out. */}
+                      <div data-testid={`${name}-wizard-trv-limits`}>
+                        <div className="grid grid-cols-2 gap-4">
+                          <div>
+                            <label htmlFor={`${name}-wizard-trv-min`} className="block text-sm font-medium text-[var(--text)] mb-1">
+                              TRV Setpoint Minimum (°C, optional)
+                            </label>
+                            <input
+                              id={`${name}-wizard-trv-min`}
+                              type="number"
+                              step="0.5"
+                              value={limitToInput(room.trv_setpoint_min_c)}
+                              onChange={(e) => updateRoom(name, { trv_setpoint_min_c: limitFromInput(e.target.value) })}
+                              className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--text)]"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`${name}-wizard-trv-max`} className="block text-sm font-medium text-[var(--text)] mb-1">
+                              TRV Setpoint Maximum (°C, optional)
+                            </label>
+                            <input
+                              id={`${name}-wizard-trv-max`}
+                              type="number"
+                              step="0.5"
+                              value={limitToInput(room.trv_setpoint_max_c)}
+                              onChange={(e) => updateRoom(name, { trv_setpoint_max_c: limitFromInput(e.target.value) })}
+                              className="w-full px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--text)]"
+                            />
+                          </div>
+                        </div>
+                        <p className="mt-1 text-xs text-[var(--text-muted)]">{TRV_LIMITS.text}</p>
+                        {limitsNotice(room.trv_setpoint_min_c, room.trv_setpoint_max_c) && (
+                          <p role="alert" className="mt-1 text-xs text-[var(--amber)]">
+                            {limitsNotice(room.trv_setpoint_min_c, room.trv_setpoint_max_c)}
+                          </p>
+                        )}
+                      </div>
                       <OccupancyFields
                         room={room}
                         onChange={(changes) => updateRoom(name, changes)}

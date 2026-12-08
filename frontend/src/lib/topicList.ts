@@ -13,7 +13,14 @@
  */
 export type TopicsValue = string | string[] | undefined
 
-export const SETPOINT_TOPIC_KEYS = ['valve_setpoint', 'trv_setpoint'] as const
+// INSTRUCTION-669D — the two Type 2 output topics (INSTRUCTION-669C) take the
+// same forms and the same save-time clean.
+export const SETPOINT_TOPIC_KEYS = [
+  'valve_setpoint',
+  'trv_setpoint',
+  'valve_closing_degree',
+  'trv_external_temperature',
+] as const
 export type SetpointTopicKey = (typeof SETPOINT_TOPIC_KEYS)[number]
 
 /** The topics as a new array. A string becomes a one-entry array. */

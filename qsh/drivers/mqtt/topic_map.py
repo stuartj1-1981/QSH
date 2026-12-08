@@ -110,6 +110,8 @@ _FIELD_CATEGORY_INFERENCE: Dict[str, str] = {
     "window_sensor": "contact",
     # Setpoint readbacks (INSTRUCTION-627B)
     "trv_setpoint_readback": "setpoint",
+    # The TRV's own temperature (INSTRUCTION-668B)
+    "trv_temperature": "temperature",
     # The refrigerant and defrost inputs (INSTRUCTION-631B), by config key
     "evaporator_outlet_c": "unit_state",
     "suction_pressure_kpa": "unit_state",
@@ -126,6 +128,11 @@ _FIELD_CATEGORY_INFERENCE: Dict[str, str] = {
 
 # INSTRUCTION-627B — the per-room input field of a TRV setpoint readback.
 TRV_SETPOINT_READBACK_FIELD = "trv_setpoint_readback"
+
+
+# INSTRUCTION-668B — the per-room input field of the temperature that a TRV
+# reads at its own head.
+TRV_TEMPERATURE_FIELD = "trv_temperature"
 
 
 # ── Subscribe-only mqtt.inputs keys (single source of truth) ─────────────────
@@ -1143,6 +1150,22 @@ def build_topic_map(config: Dict[str, Any]) -> TopicMap:
                 last_seen=ls,
             ))
 
+        # trv_temperature → trv_temps[room] (INSTRUCTION-668B). The entries
+        # are read as those of the readback: a string, a mapping, or the
+        # items of a list (one for each TRV of the room).
+        for tt_item in mqtt_trv_readback_entries(topics.get(TRV_TEMPERATURE_FIELD)):
+            raw, fmt, jp, cat, avail, ls = _mapping_fields(tt_item)
+            tm.input_mappings.append(TopicMapping(
+                topic=_prefixed(prefix, raw.strip()),
+                field=TRV_TEMPERATURE_FIELD,
+                room=room,
+                payload_format=fmt,
+                json_path=jp,
+                category=cat or infer_category(TRV_TEMPERATURE_FIELD, TRV_TEMPERATURE_FIELD),
+                availability=avail,
+                last_seen=ls,
+            ))
+
     # ── Away mode topic (always subscribe) ──
     tm.away_topic = _prefixed(prefix, "control/away")
 
@@ -1174,7 +1197,9 @@ def build_topic_map(config: Dict[str, Any]) -> TopicMap:
     for room, topics in room_mqtt.items():
         if not isinstance(topics, dict):
             continue
-        for output_field in ("valve_setpoint", "trv_setpoint"):
+        # INSTRUCTION-669C — the closing degree and the external-temperature
+        # input of a Type 2 room's TRV take the same shapes.
+        for output_field in ("valve_setpoint", "trv_setpoint", "valve_closing_degree", "trv_external_temperature"):
             if output_field not in topics:
                 continue
             try:

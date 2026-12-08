@@ -11,6 +11,7 @@ import logging
 import math
 import re
 import time
+from datetime import timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from ... import clock
@@ -19,7 +20,13 @@ from ...signal_bus import InputBlock, OutputBlock, derive_cooling_active, normal
 from ...api.state import shared_state
 from ...events import EventKind, EventSpec, get_annunciator
 from ...heat_source_limits import water_temp_in_band
-from ...valve_control import hydraulic_open_fraction
+from ...valve_control import (
+    get_all_type1_rooms,
+    get_all_type2_rooms,
+    hydraulic_open_fraction,
+    type2_external_readings,
+    type2_external_temperature_values,
+)
 from ...utils import MISSING, note_control_source, resolve_control_enabled
 from ...occupancy.comfort_schedule import get_comfort_schedule_store
 from .client import MQTTClient, MQTTClientConfig
@@ -34,6 +41,7 @@ from .topic_map import (
     SYSTEM_INPUT_FIELDS,
     SYSTEM_STRING_INPUT_FIELDS,
     TRV_SETPOINT_READBACK_FIELD,
+    TRV_TEMPERATURE_FIELD,
     TopicMap,
     TopicMapping,
     build_topic_map,
@@ -282,6 +290,7 @@ _ROOM_FIELD_SQ_PREFIX: Dict[str, str] = {
     "occupancy_sensor": "occupancy_sensors",
     "window_sensor": "window_sensors",
     "trv_setpoint_readback": "trv_setpoints",  # INSTRUCTION-627B
+    "trv_temperature": "trv_temps",  # INSTRUCTION-668B
 }
 
 
@@ -1193,6 +1202,9 @@ class MQTTDriver:
         # INSTRUCTION-627B — the TRV setpoint readbacks of each room, in
         # declaration order; the room value is their mean after the loop.
         trv_setpoint_readbacks: Dict[str, List[float]] = {}
+        # INSTRUCTION-668B — the temperatures that the TRVs of each room read
+        # at their heads; the room value is their mean after the loop.
+        trv_temperatures: Dict[str, List[float]] = {}
         signal_quality: Dict[str, str] = {}
         # INSTRUCTION-427 D1/D6 — per-key freshness provenance carried onto the
         # InputBlock this cycle (live_grade/shadow_grade/age_basis_s/
@@ -1411,6 +1423,14 @@ class MQTTDriver:
                         # INSTRUCTION-627B — one TRV's setpoint as the device
                         # reports it. An unavailable reading is no reading.
                         trv_setpoint_readbacks.setdefault(mapping.room, []).append(float(value))
+                    elif (
+                        mapping.field == TRV_TEMPERATURE_FIELD
+                        and value is not None
+                        and quality != "unavailable"
+                    ):
+                        # INSTRUCTION-668B — one TRV's own temperature. An
+                        # unavailable reading is no reading.
+                        trv_temperatures.setdefault(mapping.room, []).append(float(value))
                     elif mapping.field == "occupancy_sensor":
                         extracted = parse_payload_string(
                             payload_str, mapping.payload_format, mapping.json_path
@@ -2383,6 +2403,13 @@ class MQTTDriver:
                 _r: sum(_vals) / len(_vals)
                 for _r, _vals in trv_setpoint_readbacks.items()
             },
+            # INSTRUCTION-668B — the mean of the room's TRV temperatures, as
+            # the Home Assistant driver gives the mean of the current
+            # temperatures of the room's TRV entities.
+            trv_temps={
+                _r: sum(_vals) / len(_vals)
+                for _r, _vals in trv_temperatures.items()
+            },
             heat_sources=heat_sources_block,
             source_states=source_states_block,
             timestamp=now,
@@ -2606,7 +2633,10 @@ class MQTTDriver:
         if outputs.valves_changed or manual_rooms_active:
             if control_enabled or manual_rooms_active:
                 for om in self._topic_map.output_mappings:
-                    if om.field != "valve_setpoint" or not om.room:
+                    # INSTRUCTION-669C — a Type 2 room's closing degree takes
+                    # the position too, as on Home Assistant, where QSH writes
+                    # the opening and the closing degree of a Type 2 TRV.
+                    if om.field not in ("valve_setpoint", "valve_closing_degree") or not om.room:
                         continue
                     if om.room not in effective_setpoints:
                         continue
@@ -2649,6 +2679,30 @@ class MQTTDriver:
         else:
             get_annunciator().exited("MQTT.manual_gate_inconsistency")
 
+        # ── Type 2 external temperatures (INSTRUCTION-669C) ──
+        # The reading of each direct Type 2 room, with its forecast offset,
+        # to the external-temperature input of its TRV: the values of the
+        # Home Assistant push (valve_control.type2_external_temperature_values),
+        # under the same write rule (valves_changed) and the shadow gate.
+        if outputs.valves_changed and outputs.type2_external_temps:
+            ext_values = type2_external_temperature_values(
+                config,
+                type2_external_readings(
+                    config,
+                    outputs.type2_external_temps,
+                    getattr(outputs, "type2_external_temps_forecast_offset", None) or {},
+                ),
+            )
+            if control_enabled:
+                for om in self._topic_map.output_mappings:
+                    if om.field == "trv_external_temperature" and om.room in ext_values:
+                        self._mqtt.publish(om.topic, str(ext_values[om.room]))
+            else:
+                logger.debug(
+                    "SHADOW MODE: suppressed %d Type 2 external temperature(s)",
+                    len(ext_values),
+                )
+
         # ── Auxiliary boolean outputs (per-room aux actuators, INSTRUCTION-131B) ──
         if outputs.auxiliary_outputs_changed and outputs.auxiliary_outputs:
             aux_cfg = config.get("auxiliary_outputs", {})
@@ -2678,6 +2732,30 @@ class MQTTDriver:
                     logger.debug(
                         "SHADOW MODE: suppressed aux %s=%s → %s", room, state, topic
                     )
+
+        # ── Apoptosis dormancy supervisory release (INSTRUCTION-669E) ──
+        # The hand-back of INSTRUCTION-322A, as HADriver.write_outputs does it:
+        # each surface of the manifest is handed back to native control, in
+        # live mode only. In shadow mode nothing is published. Each record gets
+        # the unit-local audit fields `dispatched` and `released_at`.
+        if outputs.supervisory_release_requested and outputs.supervisory_release:
+            released_iso = clock.now_dt(timezone.utc).isoformat()
+            for record in outputs.supervisory_release:
+                surface = record.get("surface")
+                if control_enabled:
+                    try:
+                        self._release_supervisory_surface(config, surface)
+                    except Exception as e:
+                        logger.warning(
+                            "MQTTDriver: supervisory release failed for %s: %s",
+                            surface, e,
+                        )
+                else:
+                    logger.debug(
+                        "SHADOW MODE: suppressed supervisory release → %s", surface
+                    )
+                record["dispatched"] = control_enabled
+                record["released_at"] = released_iso
 
         # ── TRV setpoints ──
         # Gated on control_enabled. Shadow mode suppresses actuation but still
@@ -2944,6 +3022,104 @@ class MQTTDriver:
         """Block for one cycle interval."""
         time.sleep(self._cycle_interval)
 
+    def _release_supervisory_surface(self, config: Dict, surface: Any) -> bool:
+        """INSTRUCTION-669E — hand one supervisory surface back to native
+        control on apoptosis dormancy, as hardware_dispatch.
+        release_supervisory_surface does on Home Assistant (INSTRUCTION-322A):
+
+        - ``hp_mode``, ``shoulder_command``: ``heat`` for the active source on
+          the mode topic of the continuous flow/mode channel (its per-source
+          mode topic when it is routed by MQTT, else each shared
+          ``applied_mode`` mapping, else nothing), with no flow (owner rulings
+          669-R7, 669-R9); then the commands of
+          ``source_routing.release_source_commands`` (``heat`` to the active
+          source, ``off`` to each other source) on the command topics, and
+          ``off`` on the ``flow_control.mode_topic`` of each other source, in
+          the forms of the per-source command publish (228A, 329 D2, 329 D4);
+        - ``hp_flow_setpoint``: nothing; the flow writes stop;
+        - ``trv_position``, ``type2_external_temp``: each direct Type 1 room
+          to 100 on its ``valve_setpoint`` topics; each direct Type 2 room to
+          100 on its ``valve_setpoint`` topics and 0 on its
+          ``valve_closing_degree`` topics;
+        - ``auxiliary_output``: ``OFF``, retained, on the topic of each
+          enabled auxiliary output.
+
+        Returns True when a publish was made. The caller gates on
+        control_enabled; the 225A manual carve-out is not used.
+        """
+        if self._mqtt is None or self._topic_map is None:
+            return False
+        published = False
+        if surface in ("hp_mode", "shoulder_command"):
+            from qsh.drivers.source_routing import (
+                release_active_source,
+                release_source_commands,
+                resolve_source_routing,
+            )
+
+            # The active source's mode, by the topic rule of the continuous
+            # flow/mode publish of write_outputs, with no flow.
+            routing = resolve_source_routing(config, release_active_source(config))
+            if (
+                routing.dispatch_flow_mode
+                and routing.routed
+                and routing.control_method == "mqtt"
+                and routing.mqtt_flow_topic
+                and routing.mqtt_mode_topic
+            ):
+                self._mqtt.publish(routing.mqtt_mode_topic, "heat")
+                published = True
+            elif routing.dispatch_flow_mode:
+                for om in self._topic_map.output_mappings:
+                    if om.field == "applied_mode":
+                        self._mqtt.publish(om.topic, "heat")
+                        published = True
+            # The per-source commands, by the topic rule and the publish forms
+            # of the per-source command publish of write_outputs.
+            prefix = config.get("mqtt", {}).get("topic_prefix", "")
+            _cmd_default_prefix = (
+                f"{prefix}/heat_source" if prefix else "qsh/heat_source"
+            )
+            sources_by_name = {
+                s.get("name", ""): s for s in config.get("heat_sources", []) or []
+            }
+            for source_name, cmd in release_source_commands(config).items():
+                src_cfg = sources_by_name[source_name]
+                self._mqtt.publish(
+                    command_topic_for_source(src_cfg, default_prefix=_cmd_default_prefix),
+                    cmd, qos=1, retain=False,
+                )
+                _mode_topic = (src_cfg.get("flow_control") or {}).get("mode_topic")
+                if cmd == "off" and _mode_topic:
+                    self._mqtt.publish(_mode_topic, "off")
+                published = True
+            return published
+        if surface == "hp_flow_setpoint":
+            return False
+        if surface in ("trv_position", "type2_external_temp"):
+            release = {room: {"valve_setpoint": 100.0} for room in get_all_type1_rooms(config)}
+            for room in get_all_type2_rooms(config):
+                release[room] = {"valve_setpoint": 100.0, "valve_closing_degree": 0.0}
+            for om in self._topic_map.output_mappings:
+                value = release.get(om.room, {}).get(om.field)
+                if value is not None:
+                    self._mqtt.publish(om.topic, str(value))
+                    published = True
+            return published
+        if surface == "auxiliary_output":
+            for _room, room_aux in (config.get("auxiliary_outputs", {}) or {}).items():
+                if not isinstance(room_aux, dict) or not room_aux.get("enabled"):
+                    continue
+                topic = room_aux.get("mqtt_topic")
+                if topic:
+                    self._mqtt.publish(topic, "OFF", qos=1, retain=True)
+                    published = True
+            return published
+        logger.warning(
+            "MQTTDriver: supervisory release of unknown surface '%s' — skipped", surface
+        )
+        return False
+
     # ── Manual override (INSTRUCTION-225B) ─────────────────────────────
 
     def apply_manual_position(self, room: str, position_pct: int, config: Dict) -> bool:
@@ -2973,7 +3149,8 @@ class MQTTDriver:
         pct = max(0, min(100, int(position_pct)))
         published = 0
         for om in self._topic_map.output_mappings:
-            if om.field == "valve_setpoint" and om.room == room:
+            # INSTRUCTION-669C — a Type 2 room's closing degree takes the position too.
+            if om.field in ("valve_setpoint", "valve_closing_degree") and om.room == room:
                 try:
                     self._mqtt.publish(om.topic, str(float(pct)))
                     published += 1

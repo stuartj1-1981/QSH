@@ -224,7 +224,7 @@ function EnvelopeBody({
                   <ScatterChart margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                     <XAxis type="number" dataKey="input_kw" name="Input" unit=" kW" stroke="var(--text-muted)" fontSize={10} />
-                    <YAxis type="number" dataKey="fraction_of_carnot" name="Fraction of Carnot" stroke="var(--text-muted)" fontSize={10} width={40} domain={s1Axis.domain} ticks={s1Axis.ticks} tickFormatter={(v: number) => v.toFixed(2)} />
+                    <YAxis type="number" dataKey="fraction_of_carnot" name="Fraction of Carnot" stroke="var(--text-muted)" fontSize={10} width="auto" domain={s1Axis.domain} ticks={s1Axis.ticks} tickFormatter={(v: number) => v.toFixed(2)} />
                     <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Scatter name="Learned" data={data.s1.filter((r) => r.mature)} fill="var(--accent)" />
                     <Scatter name="Learning" data={data.s1.filter((r) => !r.mature)} fill="var(--text-muted)" />
@@ -287,7 +287,7 @@ function EnvelopeBody({
                   <ScatterChart margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                     <XAxis type="number" dataKey="flow_c" name="Flow" unit=" °C" stroke="var(--text-muted)" fontSize={10} domain={['dataMin - 1', 'dataMax + 1']} />
-                    <YAxis type="number" dataKey="cop" name="COP" stroke="var(--text-muted)" fontSize={10} width={40} domain={s2Axis.domain} ticks={s2Axis.ticks} tickFormatter={(v: number) => v.toFixed(1)} />
+                    <YAxis type="number" dataKey="cop" name="COP" stroke="var(--text-muted)" fontSize={10} width="auto" domain={s2Axis.domain} ticks={s2Axis.ticks} tickFormatter={(v: number) => v.toFixed(1)} />
                     <Tooltip contentStyle={TOOLTIP_STYLE} />
                     <Scatter name="Learned" data={bandRows.filter((r) => r.mature)} fill="var(--accent)" />
                     <Scatter name="Learning" data={bandRows.filter((r) => !r.mature)} fill="var(--text-muted)" />

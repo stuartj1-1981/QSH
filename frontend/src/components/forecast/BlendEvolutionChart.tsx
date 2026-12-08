@@ -2,6 +2,7 @@ import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts'
 import { Activity } from 'lucide-react'
+import { formatAxisTick } from '../../lib/chartAxis'
 
 interface BlendEvolutionChartProps {
   historianData: { points: Array<Record<string, unknown>> } | null
@@ -60,7 +61,8 @@ export function BlendEvolutionChart({
           <YAxis
             domain={[0, 1]}
             stroke="var(--text-muted)"
-            width={32}
+            width="auto"
+            tickFormatter={formatAxisTick}
             tick={{ fontSize: 11 }}
           />
           <Tooltip

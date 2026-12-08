@@ -35,6 +35,7 @@ from ...valve_control import (
     VALVE_HARDWARE_DIRECT_TYPE1,
     VALVE_HARDWARE_DIRECT_TYPE2,
     VALVE_HARDWARE_GENERIC,
+    type2_external_temperature_values,
     direct_is_hold,
     direct_base_target,
     direct_max_opening,
@@ -771,22 +772,11 @@ def update_type2_external_temperatures(config: Dict, independent_sensors: Dict[s
 
     Multi-emitter support: fans out across every TRV declared in
     room_trv_names[room]. One service call per room regardless of TRV count.
+    The rooms and the values are those of
+    valve_control.type2_external_temperature_values, which the MQTT driver
+    also reads (INSTRUCTION-669C).
     """
-    zone_sensor_map = config.get("zone_sensor_map", {})
-    type2_rooms = [r for r, hw in config.get("room_valve_hardware", {}).items() if hw == VALVE_HARDWARE_DIRECT_TYPE2]
-
-    if not type2_rooms:
-        return
-
-    for room in type2_rooms:
-        sensor_key = zone_sensor_map.get(room)
-        if not sensor_key or sensor_key not in independent_sensors:
-            continue
-
-        temp = independent_sensors[sensor_key]
-
-        if temp < 5.0 or temp > 40.0:
-            continue
+    for room, temp in type2_external_temperature_values(config, independent_sensors).items():
 
         trv_names = config.get("room_trv_names", {}).get(room) or [f"{room}_trv"]
         ext_temp_ids = [f"number.{name}_external_temperature_input" for name in trv_names]
