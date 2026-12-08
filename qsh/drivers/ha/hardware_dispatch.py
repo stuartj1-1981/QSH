@@ -16,6 +16,10 @@ import math
 from typing import Optional
 from .integration import WriteOutcome, fetch_ha_entity, fetch_ha_entity_full, ha_api_available, set_ha_service
 from qsh.signal_bus import FLOW_BELOW_RETURN_MARGIN_C
+# INSTRUCTION-669B — the event of a TRV setpoint clamp and its spec are those
+# of qsh.valve_control, which the MQTT route of HardwareController also uses.
+from ...valve_control import TRV_SETPOINT_CLAMPED_EVENT
+from ...valve_control import register_trv_clamp_event as _register_trv_clamp_event
 
 
 # Lower bound on the readback mismatch alarm threshold. Preserves
@@ -296,18 +300,6 @@ def _apply_flow_octopus_api(optimal_flow, flow_min, flow_max) -> bool:
 # cached, and the next write reads again (the INSTRUCTION-152 rule).
 _TRV_LIMIT_CACHE: dict = {}
 
-TRV_SETPOINT_CLAMPED_EVENT = "TRV.setpoint_clamped"
-
-
-def _register_trv_clamp_event() -> None:
-    from ...events import EventKind, EventSpec, get_annunciator
-    get_annunciator().register(EventSpec(
-        name=TRV_SETPOINT_CLAMPED_EVENT,
-        kind=EventKind.LATCHED,
-        payload_fields=("room", "requested_c", "sent_c", "min_c", "max_c"),
-        latch_key=("room",),
-        default_level=logging.WARNING,
-    ))
 
 
 def _trv_entity_limits(entity_id):
@@ -615,8 +607,10 @@ def trv_setpoint_route(room, config):
     apply_hardware_control and valve_dispatch.ha_bypass_path both call it.
 
     "type2": a direct Type 2 room whose valve check passes gets
-    TYPE2_TRV_SETPOINT_C, raw, so the TRV follows the degrees QSH writes
-    (INSTRUCTION-599). "target": an indirect room, or a direct room whose
+    TYPE2_TRV_SETPOINT_C, with no offset, so the TRV follows the degrees
+    QSH writes (INSTRUCTION-599); apply_hardware_control holds it inside the
+    limits that the TRV advertises (INSTRUCTION-669A), as it holds the
+    target. "target": an indirect room, or a direct room whose
     generic valve entity reads None, gets its target, offset-compensated.
     None: a persistent zone (the user sets its TRV), a room with no
     "<room>_temp_set_hum" entity, a room of mode "none", or a direct room
@@ -793,18 +787,19 @@ def apply_hardware_control(
                 else:
                     temperature = real_target
                 offset = trv_offset_tracker.get_offset(room) if trv_offset_tracker else 0.0
-                # INSTRUCTION-613 — inside the limits the TRV advertises.
-                requested = temperature
-                temperature, limits = clamp_trv_setpoint(config["entities"][entity_key], temperature)
-                from ...events import get_annunciator
-                _register_trv_clamp_event()
-                if limits is not None and temperature != requested:
-                    get_annunciator().entered(
-                        TRV_SETPOINT_CLAMPED_EVENT, room=room, requested_c=round(requested, 1),
-                        sent_c=round(temperature, 1), min_c=limits[0], max_c=limits[1],
-                    )
-                else:
-                    get_annunciator().exited(TRV_SETPOINT_CLAMPED_EVENT, room=room, level=logging.INFO)
+            # INSTRUCTION-613, INSTRUCTION-669A — inside the limits the TRV
+            # advertises, on the comfort route and on the Type 2 route.
+            requested = temperature
+            temperature, limits = clamp_trv_setpoint(config["entities"][entity_key], temperature)
+            from ...events import get_annunciator
+            _register_trv_clamp_event()
+            if limits is not None and temperature != requested:
+                get_annunciator().entered(
+                    TRV_SETPOINT_CLAMPED_EVENT, room=room, requested_c=round(requested, 1),
+                    sent_c=round(temperature, 1), min_c=limits[0], max_c=limits[1],
+                )
+            else:
+                get_annunciator().exited(TRV_SETPOINT_CLAMPED_EVENT, room=room, level=logging.INFO)
 
             data = {"entity_id": config["entities"][entity_key], "temperature": temperature}
             outcome = set_ha_service("climate", "set_temperature", data)
@@ -912,7 +907,7 @@ def apply_hardware_control(
     return applied_mode, new_mismatch_count
 
 
-def apply_source_command(config, commands, dfan_control=True):
+def apply_source_command(config, commands, dfan_control=True, write_flow=True):
     """Dispatch per-source on/off commands (228A).
 
     For each source in `commands`, look up its `control_method` from
@@ -935,6 +930,9 @@ def apply_source_command(config, commands, dfan_control=True):
         config: HOUSE_CONFIG dict
         commands: {source_name: 'heat'|'off'}
         dfan_control: If False (shadow mode), logs but doesn't act.
+        write_flow: If False, a source of control method ``mqtt`` gets its
+            mode only, with no flow (INSTRUCTION-669E: the dormancy release,
+            owner ruling 669-R7). The other methods write a mode only.
 
     Returns:
         {source_name: applied_mode} for telemetry/state tracking.
@@ -982,7 +980,12 @@ def apply_source_command(config, commands, dfan_control=True):
                 slice_cfg["mqtt_flow_topic"] = src_cfg["mqtt_flow_topic"]
             if "mqtt_mode_topic" in src_cfg:
                 slice_cfg["mqtt_mode_topic"] = src_cfg["mqtt_mode_topic"]
-            _apply_flow_mqtt(slice_cfg, safe_flow, mode)
+            if write_flow:
+                _apply_flow_mqtt(slice_cfg, safe_flow, mode)
+            else:
+                # INSTRUCTION-669E — the mode publish of _apply_flow_mqtt alone.
+                mode_topic = slice_cfg.get("mqtt_mode_topic", "qsh/heat_pump/mode/set")
+                set_ha_service("mqtt", "publish", {"topic": mode_topic, "payload": mode, "retain": True})
         elif control_method == "entity":
             mode_entity = src_cfg.get(
                 "entity_mode_target",
@@ -1033,6 +1036,30 @@ def set_auxiliary_output(config, entity: str, state: bool) -> bool:
         return False
 
 
+def _release_source_mode(config) -> bool:
+    """INSTRUCTION-669E — the mode write of apply_hardware_control alone, with
+    the mode 'heat' and no flow, by ``config["control_method"]`` (an effective
+    dispatch config). Returns True when a write was made. The outcome of each
+    write is not read: the release has no debouncer to mark.
+    """
+    control_method = config.get("control_method", "trvs_only")
+    if control_method == "octopus_api":
+        _apply_mode_octopus_api("heat")
+    elif control_method == "ha_service":
+        _apply_mode_ha_service(config, "heat")
+    elif control_method == "mqtt":
+        # The mode publish of _apply_flow_mqtt.
+        mode_topic = config.get("mqtt_mode_topic", "qsh/heat_pump/mode/set")
+        set_ha_service("mqtt", "publish", {"topic": mode_topic, "payload": "heat", "retain": True})
+    elif control_method == "entity":
+        # The mode write of _apply_flow_entity.
+        mode_entity = config.get("entity_mode_target", "input_text.qsh_target_mode")
+        set_ha_service("input_text", "set_value", {"entity_id": mode_entity, "value": "heat"})
+    else:
+        return False
+    return True
+
+
 def release_supervisory_surface(config, surface, record=None) -> bool:
     """Hand one supervisory surface back to native control on apoptosis dormancy
     (INSTRUCTION-322A).
@@ -1047,17 +1074,27 @@ def release_supervisory_surface(config, surface, record=None) -> bool:
     """
     try:
         if surface in ("hp_mode", "shoulder_command"):
-            # Release heat-source mode: command native 'heat' per source so the
-            # manufacturer controller (incl. native antifrost) resumes ownership.
-            sources = config.get("heat_sources", []) or []
-            named = {s.get("name", ""): "heat" for s in sources if s.get("name")}
-            if named:
-                apply_source_command(config, named, dfan_control=True)
-                return True
-            # Legacy single-source install with no per-source list — fall back to
-            # the configured control_method's native mode write.
-            apply_source_command(config, {}, dfan_control=True)
-            return False
+            # Release heat-source mode (INSTRUCTION-669E): native 'heat' to the
+            # active source on the mode path that drives it every cycle (the
+            # effective dispatch config of HardwareController; owner ruling
+            # 669-R9), so the manufacturer controller (incl. native antifrost)
+            # resumes ownership; then the per-source commands, 'heat' to the
+            # active source and 'off' to every other source (669-R6). No flow
+            # is written (669-R7). The rules are shared with the MQTT driver.
+            from ..source_routing import (
+                effective_dispatch_config,
+                release_active_source,
+                release_source_commands,
+                resolve_source_routing,
+            )
+
+            routing = resolve_source_routing(config, release_active_source(config))
+            acted = _release_source_mode(effective_dispatch_config(config, routing))
+            commands = release_source_commands(config)
+            if commands:
+                apply_source_command(config, commands, dfan_control=True, write_flow=False)
+                acted = True
+            return acted
         if surface == "hp_flow_setpoint":
             # Nothing to actively write — native weather compensation resumes once
             # QSH ceases flow writes. The override simply stops.

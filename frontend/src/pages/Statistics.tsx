@@ -9,6 +9,7 @@ import {
   CartesianGrid,
 } from 'recharts'
 import { cn } from '../lib/utils'
+import { formatAxisTick } from '../lib/chartAxis'
 import { useStatistics } from '../hooks/useStatistics'
 
 const TIME_PRESETS: { label: string; from: string; interval: string }[] = [
@@ -224,7 +225,7 @@ export function Statistics() {
                 fontSize={10}
                 minTickGap={40}
               />
-              <YAxis stroke="var(--text-muted)" fontSize={10} width={40} />
+              <YAxis stroke="var(--text-muted)" fontSize={10} width="auto" tickFormatter={formatAxisTick} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: 'var(--bg-card)',
@@ -254,7 +255,7 @@ export function Statistics() {
                 fontSize={10}
                 minTickGap={40}
               />
-              <YAxis stroke="var(--text-muted)" fontSize={10} width={40} />
+              <YAxis stroke="var(--text-muted)" fontSize={10} width="auto" tickFormatter={formatAxisTick} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: 'var(--bg-card)',
@@ -284,7 +285,7 @@ export function Statistics() {
                 fontSize={10}
                 minTickGap={40}
               />
-              <YAxis stroke="var(--text-muted)" fontSize={10} width={40} />
+              <YAxis stroke="var(--text-muted)" fontSize={10} width="auto" tickFormatter={formatAxisTick} />
               <Tooltip
                 contentStyle={{
                   backgroundColor: 'var(--bg-card)',

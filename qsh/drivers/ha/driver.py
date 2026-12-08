@@ -830,13 +830,16 @@ class HADriver:
                 # dissipation/hybrid; type2_external_temps_forecast_offset
                 # owned by ValveController._apply_forecast_attenuation. The
                 # combination happens at dispatch time only.
-                combined_temps = dict(outputs.type2_external_temps)
-                offset_dict = getattr(
-                    outputs, "type2_external_temps_forecast_offset", None
-                ) or {}
-                for room, offset_c in offset_dict.items():
-                    if room in combined_temps:
-                        combined_temps[room] = combined_temps[room] + float(offset_c)
+                # INSTRUCTION-669C — the offset of a room is added at the key
+                # of the room's reading, by the rule that the MQTT driver
+                # also reads (valve_control.type2_external_readings).
+                from ...valve_control import type2_external_readings
+
+                combined_temps = type2_external_readings(
+                    config,
+                    outputs.type2_external_temps,
+                    getattr(outputs, "type2_external_temps_forecast_offset", None) or {},
+                )
                 update_type2_external_temperatures(
                     config,
                     combined_temps,

@@ -4,6 +4,7 @@ import {
 } from 'recharts'
 import type { RoomHistoryData } from '../hooks/useHistory'
 import { tempDomain } from '../lib/chartDomain'
+import { formatAxisTick } from '../lib/chartAxis'
 import { roomLabel } from '../lib/roomLabel'
 
 interface MultiRoomTempChartProps {
@@ -59,7 +60,8 @@ export const MultiRoomTempChart = memo(function MultiRoomTempChart({ roomHistory
             stroke="var(--text-muted)"
             fontSize={10}
             unit=" °C"
-            width={45}
+            width="auto"
+            tickFormatter={formatAxisTick}
             domain={tempDomain}
             allowDecimals={false}
           />

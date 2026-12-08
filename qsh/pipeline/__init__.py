@@ -425,12 +425,20 @@ def _resolve_noop_defaults(kwargs, logger, driver_type):
     # Signature: apply_hybrid(config, heating_percs, targets, state,
     #                         heat_up_rate, dfan_control, balancing_detector)
     # Returns: (flow_adjust_rooms: float, upward_nudge_count: int)
+    # INSTRUCTION-668A — on MQTT the indirect branch of the room law runs;
+    # compute_direct_targets writes the direct rooms (below). The mock
+    # driver keeps the no-op: the twin has no TRV setpoint path.
     if resolved.get("apply_hybrid_fn") is None:
+        if driver_type == "mqtt":
+            from ..valve_control import apply_indirect_room_nudges
 
-        def _noop_hybrid(*a, **kw):
-            return 0.0, 0
+            resolved["apply_hybrid_fn"] = apply_indirect_room_nudges
+        else:
 
-        resolved["apply_hybrid_fn"] = _noop_hybrid
+            def _noop_hybrid(*a, **kw):
+                return 0.0, 0
+
+            resolved["apply_hybrid_fn"] = _noop_hybrid
 
     # INSTRUCTION-591 (T7 step 1) — the MQTT direct-valve compute. Relative
     # import: the production image copies only the `qsh` tree to `/qsh` and
@@ -460,6 +468,12 @@ def _resolve_noop_defaults(kwargs, logger, driver_type):
             from ..valve_control import mqtt_trv_readback_mapped
 
             resolved["trv_readback_mapped_fn"] = mqtt_trv_readback_mapped
+        # INSTRUCTION-669B — the setpoint limits of an MQTT room's TRV, from
+        # its config keys. Not set for mock.
+        if resolved.get("trv_limits_fn") is None:
+            from ..valve_control import mqtt_trv_setpoint_limits
+
+            resolved["trv_limits_fn"] = mqtt_trv_setpoint_limits
 
     logger.info("Pipeline DI: using no-op stubs for %s driver", driver_type)
     return resolved
@@ -686,6 +700,7 @@ def build_pipeline(config, **kwargs) -> Tuple[List[Controller], AuxiliaryOutputC
             readback_threshold_fn=kw.get("readback_threshold_fn"),
             trv_setpoint_route_fn=kw.get("trv_setpoint_route_fn"),
             trv_readback_mapped_fn=kw.get("trv_readback_mapped_fn"),
+            trv_limits_fn=kw.get("trv_limits_fn"),
         ),
         ShadowController(
             get_flow_temp_limits_fn=kw.get("get_flow_temp_limits_fn"),

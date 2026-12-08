@@ -196,3 +196,34 @@ def effective_dispatch_config(config: Dict, routing: SourceRouting) -> Dict:
             if routing.hp_hvac_service is not None:
                 eff["hp_hvac_service"] = routing.hp_hvac_service
     return eff
+
+
+def release_active_source(config: Dict) -> Optional[Dict]:
+    """INSTRUCTION-669E — the active source of the supervisory release of
+    apoptosis dormancy (INSTRUCTION-322A): the source named by
+    ``config["active_source_name"]``, as the per-cycle path of each driver
+    reads it, with no fallback (owner ruling 669-R10). None when the name is
+    unset or names no source. Source selection writes the name each cycle,
+    and the loader seeds it with the first source.
+    """
+    sources_by_name = {
+        s.get("name", ""): s for s in config.get("heat_sources", []) or []
+    }
+    return sources_by_name.get(config.get("active_source_name"))
+
+
+def release_source_commands(config: Dict) -> Dict[str, str]:
+    """INSTRUCTION-669E — {source name: "heat" | "off"} for the supervisory
+    release of apoptosis dormancy, on each driver: the values of the normal
+    per-source command with the mode ``heat``. The active source
+    (``release_active_source``) gets ``heat``; each other named source gets
+    ``off``, so the release never commands two sources to heat (owner ruling
+    669-R6). With no active source, each source gets ``off``. No source is left out by its control method: the config loader
+    does not keep a per-source ``control_method`` (owner ruling 669-R9).
+    """
+    active_name = (release_active_source(config) or {}).get("name")
+    return {
+        s["name"]: ("heat" if s["name"] == active_name else "off")
+        for s in config.get("heat_sources", []) or []
+        if s.get("name")
+    }

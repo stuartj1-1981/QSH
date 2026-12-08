@@ -49,8 +49,15 @@ export interface RoomMqttTopics {
   // publishes the same value to every topic in the list (INSTRUCTION-222B).
   valve_setpoint?: string | string[]
   trv_setpoint?: string | string[]
+  // INSTRUCTION-669D — the Type 2 output topics of INSTRUCTION-669C: the
+  // closing degree and the external-temperature input of the TRV.
+  valve_closing_degree?: string | string[]
+  trv_external_temperature?: string | string[]
   // INSTRUCTION-627B — the topic on which the TRV reports its setpoint.
   trv_setpoint_readback?: RoomMqttTrvReadbackValue
+  // INSTRUCTION-668C — the topic on which the TRV reports the temperature at
+  // its own head (INSTRUCTION-668B). The same forms as the readback.
+  trv_temperature?: RoomMqttTrvReadbackValue
   occupancy_sensor?: string
   window_sensor?: RoomMqttWindowTopicValue
 }
@@ -129,6 +136,9 @@ export interface RoomConfigYaml {
   valve_hardware?: 'direct_type1' | 'direct_type2' | 'generic'
   valve_scale?: number
   trv_name?: string
+  // INSTRUCTION-669D — the setpoint limits of an MQTT room's TRV (INSTRUCTION-669B).
+  trv_setpoint_min_c?: number
+  trv_setpoint_max_c?: number
   /** INSTRUCTION-526A — optional operator-set label. The YAML mapping key
    *  remains the room's identity; this is only a label. */
   display_name?: string

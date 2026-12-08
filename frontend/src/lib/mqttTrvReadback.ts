@@ -3,7 +3,9 @@ import type { MqttTopicInput, RoomMqttTopicValue, RoomMqttTrvReadbackValue } fro
 /** INSTRUCTION-627B — read and write rooms.<room>.mqtt_topics.trv_setpoint_readback.
  *  The value is a topic, a mapping, or a list of these (one for each TRV of
  *  the room). The forms edit one topic; a list of two or more is shown and
- *  not changed. */
+ *  not changed.
+ *  INSTRUCTION-668C — the same functions read and write
+ *  rooms.<room>.mqtt_topics.trv_temperature, which has the same forms. */
 
 function entryTopic(entry: RoomMqttTopicValue | undefined): string {
   if (!entry) return ''

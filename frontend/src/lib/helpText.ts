@@ -152,6 +152,18 @@ export const TRV_READBACK = {
     'The topic on which the radiator valve reports its setpoint. With it, QSH reports a valve that does not take the setpoint that QSH sent, and a room in which you set the valve by hand takes its target from the valve. For a Zigbee2MQTT valve, use the device topic and the JSON key of its setpoint, for example occupied_heating_setpoint.',
 } as const
 
+// INSTRUCTION-668C — the TRV temperature topic of an MQTT room (INSTRUCTION-668B).
+export const TRV_TEMPERATURE = {
+  topic:
+    'The topic on which the radiator valve reports the temperature at its own head. With it, QSH learns how much the valve reading differs from the room reading while the heat source is off, and adds that offset to the setpoint that it sends, so that the valve holds the room at its target. For a Zigbee2MQTT valve, use the device topic and the JSON key of its temperature, for example local_temperature.',
+} as const
+
+// INSTRUCTION-669D — the TRV setpoint limits of an MQTT room (INSTRUCTION-669B).
+export const TRV_LIMITS = {
+  text:
+    'Optional. The setpoint range of the radiator valve. QSH holds each TRV setpoint that it publishes for this room inside it, and reports a clamp. Leave both empty for no limits.',
+} as const
+
 // INSTRUCTION-572B — the open-window inference mode (569B), where the
 // operator sets it. The texts state what 569B, 569C and 569D do.
 export const WINDOW_INFERENCE = {

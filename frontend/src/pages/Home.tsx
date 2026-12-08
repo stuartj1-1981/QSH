@@ -15,6 +15,7 @@ import { ComfortControl } from '../components/ComfortControl'
 import { FlowLimits } from '../components/FlowLimits'
 import { TrendChart } from '../components/TrendChart'
 import { tempDomain } from '../lib/chartDomain'
+import { useSharedYAxisWidth } from '../hooks/useSharedYAxisWidth'
 import { OperatingStateTimeline } from '../components/OperatingStateTimeline'
 import { SystemHealth } from '../components/SystemHealth'
 import { Wifi, WifiOff, Plane, Home as HomeIcon, Info } from 'lucide-react'
@@ -543,6 +544,10 @@ const HomeStateTimeline = memo(function HomeStateTimeline() {
 const HomeTrends = memo(function HomeTrends() {
   const { data: flowData } = useHistory(['applied_flow', 'optimal_flow'], 24)
   const { data: demandData } = useHistory(['total_demand'], 24)
+  // INSTRUCTION-670 — one Y-axis width for both charts, so their time axes line up.
+  const { width: axisWidth, report } = useSharedYAxisWidth()
+  const reportFlow = useCallback((px: number) => report('flow', px), [report])
+  const reportDemand = useCallback((px: number) => report('demand', px), [report])
 
   return (
     <div className="mt-6 space-y-2">
@@ -553,12 +558,16 @@ const HomeTrends = memo(function HomeTrends() {
         lines={FLOW_LINES}
         yUnit="°C"
         yDomain={tempDomain}
+        alignYAxisTo={axisWidth}
+        onYAxisNeed={reportFlow}
       />
       <TrendChart
         title="Total Demand"
         data={demandData}
         lines={DEMAND_LINES}
         yUnit="kW"
+        alignYAxisTo={axisWidth}
+        onYAxisNeed={reportDemand}
       />
     </div>
   )

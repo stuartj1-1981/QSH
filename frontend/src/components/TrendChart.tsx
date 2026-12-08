@@ -1,9 +1,10 @@
-import { memo } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { ComponentProps } from 'react'
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid,
 } from 'recharts'
 import type { HistoryPoint } from '../hooks/useHistory'
+import { alignMarginLeft, formatAxisTick, measureYAxisNeed } from '../lib/chartAxis'
 
 interface TrendLine {
   key: string
@@ -19,6 +20,10 @@ interface TrendChartProps {
   lines: TrendLine[]
   yUnit?: string
   yDomain?: YDomain
+  /** INSTRUCTION-670 — the Y-axis width of the chart's group (useSharedYAxisWidth). */
+  alignYAxisTo?: number
+  /** INSTRUCTION-670 — called with the width that this chart's own Y axis needs. */
+  onYAxisNeed?: (px: number) => void
 }
 
 function formatTime(ts: number): string {
@@ -26,10 +31,36 @@ function formatTime(ts: number): string {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
-export const TrendChart = memo(function TrendChart({ title, data, lines, yUnit, yDomain }: TrendChartProps) {
+export const TrendChart = memo(function TrendChart({
+  title, data, lines, yUnit, yDomain, alignYAxisTo, onYAxisNeed,
+}: TrendChartProps) {
+  const rootRef = useRef<HTMLDivElement>(null)
+  const [ownNeed, setOwnNeed] = useState(0)
+
+  // Measure the Y axis each time Recharts redraws the chart: new ticks, new
+  // labels or a new unit change the width that the axis needs. Only a chart
+  // that a page aligns (it passes onYAxisNeed) measures.
+  const aligned = onYAxisNeed !== undefined
+  useEffect(() => {
+    const root = rootRef.current
+    if (!aligned || !root) return
+    const measure = () => {
+      const px = measureYAxisNeed(root)
+      setOwnNeed((prev) => (prev === px ? prev : px))
+    }
+    const observer = new MutationObserver(measure)
+    observer.observe(root, { childList: true, subtree: true, characterData: true })
+    queueMicrotask(measure)
+    return () => observer.disconnect()
+  }, [aligned])
+
+  useEffect(() => {
+    if (onYAxisNeed && ownNeed > 0) onYAxisNeed(ownNeed)
+  }, [ownNeed, onYAxisNeed])
+
   if (data.length === 0) {
     return (
-      <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 mb-4">
+      <div ref={rootRef} className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 mb-4">
         <h3 className="text-sm font-semibold mb-2">{title}</h3>
         <div className="text-xs text-[var(--text-muted)] text-center py-8">
           No history data yet — collecting...
@@ -39,10 +70,10 @@ export const TrendChart = memo(function TrendChart({ title, data, lines, yUnit, 
   }
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 mb-4">
+    <div ref={rootRef} className="rounded-xl border border-[var(--border)] bg-[var(--bg-card)] p-4 mb-4">
       <h3 className="text-sm font-semibold mb-2">{title}</h3>
       <ResponsiveContainer width="100%" height={160}>
-        <LineChart data={data} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
+        <LineChart data={data} margin={{ top: 5, right: 10, left: alignMarginLeft(alignYAxisTo, ownNeed), bottom: 5 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
           <XAxis
             dataKey="t"
@@ -55,7 +86,8 @@ export const TrendChart = memo(function TrendChart({ title, data, lines, yUnit, 
             stroke="var(--text-muted)"
             fontSize={10}
             unit={yUnit ? ` ${yUnit}` : ''}
-            width={35}
+            width="auto"
+            tickFormatter={formatAxisTick}
             domain={yDomain}
           />
           <Tooltip

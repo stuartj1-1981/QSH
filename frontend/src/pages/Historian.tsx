@@ -11,6 +11,7 @@ import {
 } from 'recharts'
 import { Download } from 'lucide-react'
 import { cn } from '../lib/utils'
+import { formatAxisTick } from '../lib/chartAxis'
 import { isHeatPumpType } from '../lib/heat-source-types'
 import {
   useHistorianMeasurements,
@@ -450,14 +451,15 @@ export function Historian() {
                 fontSize={10}
                 minTickGap={40}
               />
-              <YAxis stroke="var(--text-muted)" fontSize={10} width={40} />
+              <YAxis stroke="var(--text-muted)" fontSize={10} width="auto" tickFormatter={formatAxisTick} />
               {selectedFields.length > 1 && (
                 <YAxis
                   yAxisId="right"
                   orientation="right"
                   stroke="var(--text-muted)"
                   fontSize={10}
-                  width={40}
+                  width="auto"
+                  tickFormatter={formatAxisTick}
                 />
               )}
               <Tooltip

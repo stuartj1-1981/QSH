@@ -1,5 +1,38 @@
 # Changelog
 
+## [1.6.34] — 2026-12-08
+
+### Added
+- MQTT rooms can now have a TRV temperature topic. QSH learns the offset
+  between the TRV's own reading and the room reading and corrects the
+  setpoint it sends, as it already does on Home Assistant.
+- MQTT Type 2 rooms can now have a valve closing degree topic and a TRV
+  external temperature topic, and any MQTT room can set the setpoint limits
+  of its TRV. The wizard and Room Settings have fields for all of these.
+
+### Changed
+- On MQTT, an indirect room whose valve stays mostly closed now gets a small
+  setpoint offset so the valve opens, as on Home Assistant.
+
+### Fixed
+- Comfort is now tracked from the actual room readings. The savings
+  measurement only counts a day when QSH gave at least the comfort of the
+  baseline, and the persistent comfort-breach alarm can now fire. Savings
+  days recorded before this release are kept but claim nothing.
+- When QSH hands control back to the heating system's own controls, the heat
+  source, valves and auxiliary outputs are now returned correctly on both
+  Home Assistant and MQTT.
+- A Type 2 TRV (such as the Sonoff TRVZB) that accepts a maximum setpoint
+  below 35 °C is now sent that maximum. Before, the write was refused and the
+  TRV kept its old setpoint.
+- On Home Assistant, the forecast offset is now applied to the external
+  temperature sent to Type 2 TRVs.
+- Trend chart Y-axis labels with decimals are no longer cut off.
+- On a two-rate tariff with a short off-peak window and a low peak rate, the
+  optimiser now finds the peak, so pre-heating is planned around it.
+- Shadow learning now shares heat between rooms and fits cooling curves the
+  same way as live learning.
+
 ## [1.6.33] — 2026-12-05
 
 ### Added

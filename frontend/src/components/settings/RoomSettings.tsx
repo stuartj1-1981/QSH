@@ -13,7 +13,8 @@ import { OccupancyFields } from '../OccupancyFields'
 import { WindowInferenceChooser } from '../WindowInferenceChooser'
 import { selectedInferenceMode, writeInferenceMode } from '../../lib/windowSettings'
 import { HelpTip } from '../HelpTip'
-import { TRV_READBACK, WINDOW, WINDOW_DELAY, WINDOW_MQTT } from '../../lib/helpText'
+import { TRV_LIMITS, TRV_READBACK, TRV_TEMPERATURE, WINDOW, WINDOW_DELAY, WINDOW_MQTT } from '../../lib/helpText'
+import { limitFromInput, limitsNotice, limitToInput } from '../../lib/trvSetpointLimits'
 import { readbackJsonPath, readbackTopic, readbackTopics, writeReadback } from '../../lib/mqttTrvReadback'
 import { windowInvert, windowJsonPath, windowTopic, writeWindowTopic } from '../../lib/mqttWindowTopic'
 import { parseWindowOpenDelay, WINDOW_OPEN_DELAY_MAX_S, WINDOW_OPEN_DELAY_MIN_S } from '../../lib/windowDelay'
@@ -1269,6 +1270,25 @@ export function RoomSettings({ rooms, property, construction_year, fabric_class,
                   extraPlaceholder={(n) => `rooms/${name}/setpoint/emitter${n}`}
                   addTitle="Add additional TRV setpoint topic (multi-emitter)"
                 />
+                {/* INSTRUCTION-669D — the Type 2 output topics (INSTRUCTION-669C). */}
+                <TopicListField
+                  label="Valve Closing Degree Topic"
+                  labelPlural="Valve Closing Degree Topics"
+                  value={room.mqtt_topics?.valve_closing_degree}
+                  onChange={(next) => updateSetpointTopics(name, 'valve_closing_degree', next)}
+                  placeholder={`rooms/${name}/closing/set`}
+                  extraPlaceholder={(n) => `rooms/${name}/closing/set/emitter${n}`}
+                  addTitle="Add additional valve closing degree topic (multi-emitter)"
+                />
+                <TopicListField
+                  label="TRV External Temperature Topic"
+                  labelPlural="TRV External Temperature Topics"
+                  value={room.mqtt_topics?.trv_external_temperature}
+                  onChange={(next) => updateSetpointTopics(name, 'trv_external_temperature', next)}
+                  placeholder={`rooms/${name}/external_temperature/set`}
+                  extraPlaceholder={(n) => `rooms/${name}/external_temperature/set/emitter${n}`}
+                  addTitle="Add additional TRV external temperature topic (multi-emitter)"
+                />
                 {/* INSTRUCTION-627B — the topic on which the TRV reports its
                     setpoint, and its JSON key. A list of two or more is set
                     in the configuration file and is shown, not changed. */}
@@ -1331,6 +1351,107 @@ export function RoomSettings({ rooms, property, construction_year, fabric_class,
                     )}
                   </div>
                 )}
+                {/* INSTRUCTION-668C — the topic on which the TRV reports the
+                    temperature at its own head (INSTRUCTION-668B), and its
+                    JSON key. A list of two or more is set in the configuration
+                    file and is shown, not changed. */}
+                {readbackTopics(room.mqtt_topics?.trv_temperature).length >= 2 ? (
+                  <div data-testid={`${name}-trv-temperature-list`}>
+                    <label className="block text-xs text-[var(--text-muted)] mb-1">
+                      TRV Temperature Topics
+                    </label>
+                    <p className="px-2 py-1.5 rounded border border-[var(--border)] bg-[var(--bg)] text-xs text-[var(--text-muted)]">
+                      Topics set: {readbackTopics(room.mqtt_topics?.trv_temperature).join(', ')}.
+                      Change this list in the configuration file.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3">
+                    <TopicField
+                      label="TRV Temperature Topic"
+                      value={readbackTopic(room.mqtt_topics?.trv_temperature)}
+                      onChange={(v) =>
+                        updateRoom(name, {
+                          mqtt_topics: {
+                            ...room.mqtt_topics,
+                            trv_temperature: writeReadback(room.mqtt_topics?.trv_temperature, {
+                              topic: v,
+                              jsonPath: readbackJsonPath(room.mqtt_topics?.trv_temperature),
+                            }),
+                          },
+                        })
+                      }
+                      placeholder={`rooms/${name}/trv/temperature`}
+                      helpText={TRV_TEMPERATURE.topic}
+                    />
+                    {readbackTopic(room.mqtt_topics?.trv_temperature) && (
+                      <div>
+                        <label
+                          htmlFor={`${name}-trv-temperature-json-key`}
+                          className="text-xs text-[var(--text-muted)] mb-1 block"
+                        >
+                          TRV Temperature JSON Key
+                        </label>
+                        <input
+                          id={`${name}-trv-temperature-json-key`}
+                          type="text"
+                          value={readbackJsonPath(room.mqtt_topics?.trv_temperature)}
+                          placeholder="local_temperature"
+                          onChange={(e) =>
+                            updateRoom(name, {
+                              mqtt_topics: {
+                                ...room.mqtt_topics,
+                                trv_temperature: writeReadback(room.mqtt_topics?.trv_temperature, {
+                                  topic: readbackTopic(room.mqtt_topics?.trv_temperature),
+                                  jsonPath: e.target.value,
+                                }),
+                              },
+                            })
+                          }
+                          className="w-full px-2 py-1.5 rounded border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--text)]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+                {/* INSTRUCTION-669D — the setpoint limits of the room's TRV
+                    (INSTRUCTION-669B). Empty leaves the key out. */}
+                <div data-testid={`${name}-trv-limits`}>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label htmlFor={`${name}-trv-min`} className="block text-xs text-[var(--text-muted)] mb-1">
+                        TRV Setpoint Minimum (°C)
+                      </label>
+                      <input
+                        id={`${name}-trv-min`}
+                        type="number"
+                        step="0.5"
+                        value={limitToInput(room.trv_setpoint_min_c)}
+                        onChange={(e) => updateRoom(name, { trv_setpoint_min_c: limitFromInput(e.target.value) })}
+                        className="w-full px-2 py-1.5 rounded border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--text)]"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor={`${name}-trv-max`} className="block text-xs text-[var(--text-muted)] mb-1">
+                        TRV Setpoint Maximum (°C)
+                      </label>
+                      <input
+                        id={`${name}-trv-max`}
+                        type="number"
+                        step="0.5"
+                        value={limitToInput(room.trv_setpoint_max_c)}
+                        onChange={(e) => updateRoom(name, { trv_setpoint_max_c: limitFromInput(e.target.value) })}
+                        className="w-full px-2 py-1.5 rounded border border-[var(--border)] bg-[var(--bg)] text-sm text-[var(--text)]"
+                      />
+                    </div>
+                  </div>
+                  <p className="mt-1 text-xs text-[var(--text-muted)]">{TRV_LIMITS.text}</p>
+                  {limitsNotice(room.trv_setpoint_min_c, room.trv_setpoint_max_c) && (
+                    <p role="alert" className="mt-1 text-xs text-[var(--amber)]">
+                      {limitsNotice(room.trv_setpoint_min_c, room.trv_setpoint_max_c)}
+                    </p>
+                  )}
+                </div>
                 <OccupancyFields
                   room={room}
                   onChange={(changes) => updateRoom(name, changes)}
