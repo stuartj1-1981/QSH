@@ -11,6 +11,7 @@ from fastapi import APIRouter, Body, HTTPException
 from pydantic import BaseModel
 
 from ..state import shared_state
+from ...heat_source_limits import sensor_declared
 from ...historian import get_historian
 from ...qsdb import QsdbStore
 
@@ -273,6 +274,58 @@ def preserve_singular_dhw_sensors(prev_singular: dict, mirrored: dict) -> dict:
     for key, value in dhw.items():
         mirrored_sensors.setdefault(key, value)
     return mirrored
+
+
+def _same_name_source(prev_sources, name):
+    """INSTRUCTION-674 — the on-disk source of ``name``, or {}."""
+    for src in prev_sources or []:
+        if isinstance(src, dict) and name and src.get("name") == name:
+            return src
+    return {}
+
+
+def carry_dhw_sensors_to_sources(incoming, prev_sources, singulars) -> list:
+    """INSTRUCTION-674 (674-R3) — a save of two or more heat sources keeps the
+    hot-water sensor keys, in the sensors of the source that heats the hot
+    water. The caller removes the singular block after this call.
+
+    1. Each incoming source takes, gap-fill, the hot-water keys of the on-disk
+       source of the same name: the Settings page strips them from every
+       source before a save (INSTRUCTION-236).
+    2. The hot-water keys of the singular blocks in ``singulars`` that are not
+       empty, as the loader reads them (the first block that holds a key that
+       is not empty wins; 674-R11), are written into the source that heats
+       the hot water: the first incoming source whose sensors declare a
+       hot-water key after step 1, else heat_sources[0]. The loader reads
+       each key from the first source that declares it, and no source before
+       this one declares a key, so it reads these values. They overwrite: a
+       singular block on such an install was written after the last save of
+       the sources (the Hot water page, or the save of one source).
+
+    Mutates and returns ``incoming``."""
+    if not isinstance(incoming, list):
+        return incoming
+    sources = [s for s in incoming if isinstance(s, dict)]
+    for src in sources:
+        preserve_singular_dhw_sensors(_same_name_source(prev_sources, src.get("name")), src)
+    single = {}
+    for block in singulars:
+        sensors = block.get("sensors") if isinstance(block, dict) else None
+        if isinstance(sensors, dict):
+            for key in DHW_SINGULAR_SENSOR_KEYS:
+                if sensors.get(key) and key not in single:
+                    single[key] = sensors[key]
+    if single and sources:
+        target = next(
+            (s for s in sources
+             if isinstance(s.get("sensors"), dict)
+             and any(sensor_declared(s["sensors"].get(k)) for k in DHW_SINGULAR_SENSOR_KEYS)),
+            sources[0],
+        )
+        if not isinstance(target.get("sensors"), dict):
+            target["sensors"] = {}
+        target["sensors"].update(single)
+    return incoming
 
 
 # 158A Task 3: legacy fallback paths for first-save sentinel restoration.
@@ -1153,6 +1206,11 @@ def patch_config_section(section: str, body=Body(...)):
                 # primary DHW-stripped).
                 mirrored = copy.deepcopy(local_incoming[0])
                 preserve_singular_dhw_sensors(raw.get("heat_source") or {}, mirrored)
+                # INSTRUCTION-674 — and the keys that the on-disk source of
+                # the same name holds (674-R3).
+                preserve_singular_dhw_sensors(
+                    _same_name_source(existing_section, mirrored.get("name")), mirrored
+                )
                 raw["heat_source"] = mirrored
                 # V2 G-N5: N→1 transition cleanup. Symmetric with the 1→N
                 # singular strip below — source_selection becomes inert when
@@ -1164,6 +1222,10 @@ def patch_config_section(section: str, body=Body(...)):
                 # config.py:2041 that singular→plural normalisation is skipped
                 # when both keys are present, so the stale singular would persist
                 # forever without this strip and trip _validate_heat_source.
+                # INSTRUCTION-674 (674-R3) — the hot-water keys go to the sources first.
+                carry_dhw_sensors_to_sources(
+                    local_incoming, existing_section, [raw.get("heat_source")]
+                )
                 raw.pop("heat_source", None)
         # On-disk YAML hygiene for entity/topic fields. Runtime safety is already
         # provided by Task 1's .strip() at config-load — this block exists so the

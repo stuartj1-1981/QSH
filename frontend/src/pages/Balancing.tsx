@@ -13,6 +13,7 @@ function exclusionNote(room: BalancingRoom): string | null {
 function turnSuggestion(room: BalancingRoom): string | null {
   if (room.control_mode === 'direct') return null
   if (exclusionNote(room)) return null
+  if (room.compared === false) return null
   const absRatio = Math.abs(room.imbalance_ratio)
   if (absRatio < 0.25) return null
   const direction = room.imbalance_ratio > 0 ? 'closing' : 'opening'
@@ -190,8 +191,14 @@ export function Balancing() {
                         : 'text-[var(--text)]',
                     )}
                   >
-                    {room.imbalance_ratio >= 0 ? '+' : ''}
-                    {(room.imbalance_ratio * 100).toFixed(0)}%
+                    {room.compared === false || room.excluded ? (
+                      <span className="text-[var(--text-muted)]">—</span>
+                    ) : (
+                      <>
+                        {room.imbalance_ratio >= 0 ? '+' : ''}
+                        {(room.imbalance_ratio * 100).toFixed(0)}%
+                      </>
+                    )}
                   </span>
                 </td>
                 <td className="px-2 sm:px-4 py-3 text-sm hidden sm:table-cell">

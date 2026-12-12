@@ -1,5 +1,42 @@
 # Changelog
 
+## [1.6.35] — 2026-12-12
+
+### Changed
+- Balancing and the recovery forecast now use the same radiator and underfloor
+  output law as the flow control. Stored balancing observations are cleared
+  once, at the first start on this version.
+- With defrost margin control enabled and a coil-air sensor mapped, the margin
+  model now learns from the air at the coil. With no coil-air reading it does
+  not act. Installs without the sensor are unchanged.
+
+### Fixed
+- On an Octopus API install, a zone entity that reads "heat" while the heat
+  pump is off no longer stops the mode command while a mode readback fault is
+  held.
+- Balancing probes now re-check the open valve reading and discard a probe that
+  drifted. Earlier probes are no longer used, so a maximum opening that rested
+  on one is lifted until the rooms are probed again. Your own overrides are
+  kept.
+- The balancing probe no longer starts when the system flow is already close to
+  its abort level.
+- The Balancing page no longer shows a deviation or lockshield suggestion for a
+  room that the last analysis did not compare. A direct room shows "Automatic"
+  only once its maximum opening rests on a measurement or your override.
+- Radiators smaller or larger than declared are now measured from the heat
+  pump's response when a room's valve moves on its own, and radiator output is
+  learned more accurately. Corrections learned before this release are
+  discarded once. With data sharing on, the shared emitter correction is this
+  new measurement.
+- The savings measurement now holds the reference heat pump to its flow limits
+  and on/off behaviour. Days saved by earlier versions are kept but claim no
+  savings.
+- Predictive occupancy now counts an arrival only when the room sensor reads
+  occupied. Its hit-rate counters are reset once; the learned pattern is kept.
+- Installs with two or more heat sources now read each source's limits and
+  sensors correctly. On such installs the learned control model is trained
+  afresh.
+
 ## [1.6.34] — 2026-12-08
 
 ### Added

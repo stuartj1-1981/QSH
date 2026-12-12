@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from ... import clock
 from ...forecast.compute import derive_daily_lows
-from ...signal_bus import InputBlock, OutputBlock, derive_cooling_active, normalise_battery_power_kw
+from ...signal_bus import InputBlock, OutputBlock, derive_cooling_active_for_source, normalise_battery_power_kw
 from ...api.state import shared_state
 from ...events import EventKind, EventSpec, get_annunciator
 from ...heat_source_limits import water_temp_in_band
@@ -2317,7 +2317,10 @@ class MQTTDriver:
             # exactly 363.
             # INSTRUCTION-602 — the hydraulic detector is masked while hot water
             # is active; the mapped sensor is not.
-            cooling_active=bool(cooling_active_value) or derive_cooling_active(
+            # INSTRUCTION-674 (FI-174) — on the active source's reading.
+            cooling_active=bool(cooling_active_value) or derive_cooling_active_for_source(
+                heat_sources_block,
+                config,
                 system_values.get("hp_power", 0.0),
                 system_values.get("hp_flow_temp", 35.0),
                 system_values.get("hp_return_temp", config.get("default_return_temp", 30.0)),

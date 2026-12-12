@@ -25,7 +25,9 @@ def get_reliable_cop(config, cop_history):
     # Deprecation deadline: INSTRUCTION-18 or 2026-05-01, whichever first.
     default_efficiency = config.get("heat_source_efficiency", 3.5)
 
-    if not config.get("has_cop_sensor") and not config["entities"].get("hp_cop"):
+    # INSTRUCTION-674 — the COP entity of the singular block, not the flag:
+    # the flag is True when any heat source declares a COP sensor (674-R1).
+    if not config["entities"].get("hp_cop"):
         return default_efficiency
 
     cop_entity = config["entities"].get("hp_cop")
