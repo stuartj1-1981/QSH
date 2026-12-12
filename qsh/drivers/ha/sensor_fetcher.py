@@ -21,7 +21,7 @@ from ..hot_water_payloads import (
 )
 from ...hw_enable import resolve_hw_entity_ids
 from ...events import EventKind, EventSpec, get_annunciator
-from ...heat_source_limits import water_temp_in_band
+from ...heat_source_limits import active_source_flow_limits, water_temp_in_band
 from ...valve_control import AVG_OPEN_FRAC_NO_SIGNAL, hydraulic_open_fraction
 from ... import clock
 
@@ -1928,7 +1928,9 @@ def get_flow_temp_limits(config: Dict) -> Tuple[float, float]:
         default=25.0,
         read_fn=_ha_get_state_held,
     )
-    flow_min = safe_float(flow_min_rv.value, config.get("flow_min_internal", config.get("flow_min", 25.0)))
+    # INSTRUCTION-674 (674-R2) — the last tier is the active source's limits.
+    _active_min, _active_max = active_source_flow_limits(config)
+    flow_min = safe_float(flow_min_rv.value, config.get("flow_min_internal", _active_min))
 
     flow_max_rv = resolve_value(
         config,
@@ -1937,6 +1939,6 @@ def get_flow_temp_limits(config: Dict) -> Tuple[float, float]:
         default=50.0,
         read_fn=_ha_get_state_held,
     )
-    flow_max = safe_float(flow_max_rv.value, config.get("flow_max_internal", config.get("flow_max", 55.0)))
+    flow_max = safe_float(flow_max_rv.value, config.get("flow_max_internal", _active_max))
 
     return flow_min, flow_max

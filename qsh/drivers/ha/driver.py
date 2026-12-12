@@ -14,7 +14,7 @@ from datetime import timezone
 from typing import Any, Callable, Dict, List, Optional
 
 from ...forecast.compute import derive_daily_lows
-from ...signal_bus import InputBlock, OutputBlock, derive_cooling_active
+from ...signal_bus import InputBlock, OutputBlock, derive_cooling_active_for_source
 from ...utils import MISSING, note_control_source, resolve_control_enabled
 from ... import clock
 
@@ -702,7 +702,10 @@ class HADriver:
             # False, so an unmapped sensor → exactly 363.
             # INSTRUCTION-602 — the hydraulic detector is masked while hot water
             # is active; the mapped sensor is not.
-            cooling_active=bool(_cooling_sensor) or derive_cooling_active(
+            # INSTRUCTION-674 (FI-174) — on the active source's reading.
+            cooling_active=bool(_cooling_sensor) or derive_cooling_active_for_source(
+                getattr(sensor_data, "heat_sources", {}),
+                config,
                 sensor_data.hp_power,
                 sensor_data.hp_flow_temp,
                 sensor_data.hp_return_temp,

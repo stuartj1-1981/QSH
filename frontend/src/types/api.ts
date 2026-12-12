@@ -791,6 +791,8 @@ export interface BalancingRoom {
   rate_spread?: number | null
   flow_basis?: 'measured_return' | 'nominal_delta' | 'rated' | null
   excluded?: 'bypass' | null
+  // INSTRUCTION-677B: false when the last analysis did not compare the room
+  compared?: boolean
   advice_off?: 'ufh' | null
   // INSTRUCTION-648D
   max_opening_pct?: number | null

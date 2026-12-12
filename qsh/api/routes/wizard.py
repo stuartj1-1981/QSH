@@ -2406,7 +2406,12 @@ def deploy_config(req: WizardDeployRequest):
     # the on-disk YAML BEFORE any write. The 409 path must short-circuit before
     # yaml.dump, the file write, and the restart-flag write. `existing` was
     # already loaded above (INSTRUCTION-537C T2(b), ahead of validation).
-    from .config import restore_redacted, preserve_singular_dhw_sensors
+    from .config import (
+        _same_name_source,
+        carry_dhw_sensors_to_sources,
+        preserve_singular_dhw_sensors,
+        restore_redacted,
+    )
 
     # Sentinel restore — secrets that the wizard read via /api/config/raw
     # arrive as ***REDACTED*** and would clobber the real value on write.
@@ -2440,12 +2445,23 @@ def deploy_config(req: WizardDeployRequest):
             mirrored = copy.deepcopy(heat_sources[0])
             preserve_singular_dhw_sensors(req.config.get("heat_source") or {}, mirrored)
             preserve_singular_dhw_sensors(existing.get("heat_source") or {}, mirrored)
+            # INSTRUCTION-674 — and the keys of the on-disk source of the same name (674-R3).
+            preserve_singular_dhw_sensors(
+                _same_name_source(existing.get("heat_sources"), mirrored.get("name")), mirrored
+            )
             req.config["heat_source"] = mirrored
             # V2 G-N5: N→1 transition. If the prior on-disk config had
             # source_selection (multi-source install reducing to single),
             # drop it from the outgoing config so it doesn't survive.
             req.config.pop("source_selection", None)
         else:
+            # INSTRUCTION-674 (674-R3) — the hot-water keys go to the sources
+            # first: the submitted singular block wins, the on-disk one gap-fills.
+            carry_dhw_sensors_to_sources(
+                heat_sources,
+                existing.get("heat_sources"),
+                [req.config.get("heat_source"), existing.get("heat_source")],
+            )
             req.config.pop("heat_source", None)
 
     # Section-preservation guard — refuse a deploy that would drop any

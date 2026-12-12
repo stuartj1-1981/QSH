@@ -18,6 +18,7 @@ from .integration import WriteOutcome, fetch_ha_entity, fetch_ha_entity_full, ha
 from qsh.signal_bus import FLOW_BELOW_RETURN_MARGIN_C
 # INSTRUCTION-669B — the event of a TRV setpoint clamp and its spec are those
 # of qsh.valve_control, which the MQTT route of HardwareController also uses.
+from ...heat_source_limits import active_source_flow_limits
 from ...valve_control import TRV_SETPOINT_CLAMPED_EVENT
 from ...valve_control import register_trv_clamp_event as _register_trv_clamp_event
 
@@ -183,8 +184,10 @@ def _clamp_and_round_flow(config, flow_svc, optimal_flow):
     # Fallback priority: HOUSE_CONFIG _internal values (API-managed runtime
     # bounds, always present, defaults 25/50) > heat_source legacy keys
     # (defaults 25/55). config IS HOUSE_CONFIG (top-level), not flow_control.
-    fallback_min = float(config.get("flow_min_internal", config.get("flow_min", 25.0)))
-    fallback_max = float(config.get("flow_max_internal", config.get("flow_max", 55.0)))
+    # INSTRUCTION-674 (674-R2) — the second tier is the active source's limits.
+    _active_min, _active_max = active_source_flow_limits(config)
+    fallback_min = float(config.get("flow_min_internal", _active_min))
+    fallback_max = float(config.get("flow_max_internal", _active_max))
     fallback_step = 0.5
 
     min_temp = fallback_min
@@ -436,19 +439,46 @@ def _mode_write_not_delivered(outcome) -> bool:
     )
 
 
-def _apply_mode_octopus_api(optimal_mode):
+# INSTRUCTION-679 — a mode write that set_zone_mode did not send because the
+# zone entity in Home Assistant already read the mode. LATCHED: entered on a
+# skip, exited on the next mode write that is sent. A failed write leaves it.
+MODE_WRITE_SKIPPED_EVENT = "HA.mode_write_skipped"
+
+
+def _register_mode_write_skipped_event() -> None:
+    from ...events import EventKind, EventSpec, get_annunciator
+    get_annunciator().register(EventSpec(
+        name=MODE_WRITE_SKIPPED_EVENT,
+        kind=EventKind.LATCHED,
+        payload_fields=("mode",),
+        latch_key=(),
+        default_level=logging.INFO,
+    ))
+
+
+def _apply_mode_octopus_api(optimal_mode, force=False):
     """Control HP mode via Octopus GraphQL API.
 
     Setpoint is handled internally by octopus_api.set_zone_mode() --
     it includes the stored zone setpoint on heat transitions automatically.
+
+    INSTRUCTION-679 — with force, set_zone_mode does not read the zone
+    entity before the write (skip_if_current=False). apply_hardware_control
+    sets force while the mode readback fault is latched: the power draw and
+    the decision disagree, so the zone entity is not taken as proof of the
+    mode.
     """
     from . import octopus_hp_control as octopus_api
+    from ...events import get_annunciator
 
-    result = octopus_api.set_zone_mode(optimal_mode)
+    _register_mode_write_skipped_event()
+    result = octopus_api.set_zone_mode(optimal_mode, skip_if_current=not force)
     if result == "skipped":
         logging.debug(f"HP already in '{optimal_mode}' mode - no API call needed")
+        get_annunciator().entered(MODE_WRITE_SKIPPED_EVENT, mode=optimal_mode)
     elif result:
         logging.info(f"HP mode -> '{optimal_mode}'")
+        get_annunciator().exited(MODE_WRITE_SKIPPED_EVENT, level=logging.INFO)
     else:
         logging.warning(f"HP mode change to '{optimal_mode}' failed")
     # INSTRUCTION-656 — True when the heat pump is in the mode (sent, or
@@ -844,7 +874,13 @@ def apply_hardware_control(
                 )
             else:
                 get_annunciator().exited(FLOW_WRITE_UNCONFIRMED_EVENT, level=logging.INFO)
-        if should_update_mode and not _apply_mode_octopus_api(optimal_mode):
+        # INSTRUCTION-679 — while the readback fault is latched, the zone
+        # entity is not read before the write. On the night of 11 to 12
+        # December 2026 it read heat while the heat pump was off, and each
+        # resend of INSTRUCTION-656 was skipped for 12 h 42 min.
+        if should_update_mode and not _apply_mode_octopus_api(
+            optimal_mode, force=readback_fault_active,
+        ):
             debouncer.mode_send_unconfirmed()
 
     elif control_method == "ha_service":
@@ -1178,7 +1214,10 @@ def apply_failsafe(config, safe_flow=40.0, safe_mode="heat"):
 
             if octopus_api.is_available():
                 octopus_api.set_flow_temperature(safe_flow)
-                octopus_api.set_zone_mode(safe_mode)
+                # INSTRUCTION-679 — the failsafe states the safe mode; it does
+                # not trust the zone entity, which can be stale (11 December
+                # 2026). Owner ruling of 12 December 2026.
+                octopus_api.set_zone_mode(safe_mode, skip_if_current=False)
             else:
                 logging.error("FAILSAFE: Octopus API not available")
 

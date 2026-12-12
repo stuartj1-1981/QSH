@@ -200,6 +200,27 @@ describe('Balancing page', () => {
     expect(screen.queryByText(/lockshield valve by/)).not.toBeInTheDocument()
   })
 
+  it('shows no deviation for a room that was not compared', async () => {
+    mockWith({ bedroom: { imbalance_ratio: 0.9, excluded: 'bypass', compared: false, recommendation_pending: false } })
+    const excluded = render(<Balancing />)
+    expect(await screen.findByText('bypass — not compared')).toBeInTheDocument()
+    expect(screen.queryByText('+90%')).not.toBeInTheDocument()
+    excluded.unmount()
+    vi.restoreAllMocks()
+
+    mockWith({ bedroom: { imbalance_ratio: 0.9, compared: false, recommendation_pending: false } })
+    const notCompared = render(<Balancing />)
+    expect(await screen.findByText('Bedroom')).toBeInTheDocument()
+    expect(screen.queryByText('+90%')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Try closing/)).not.toBeInTheDocument()
+    notCompared.unmount()
+    vi.restoreAllMocks()
+
+    mockWith({ bedroom: { imbalance_ratio: 0.9, compared: true, recommendation_pending: false } })
+    render(<Balancing />)
+    expect(await screen.findByText('+90%')).toBeInTheDocument()
+  })
+
   it('shows the hydraulic flow model', async () => {
     mockWith({
       flow_model: {
