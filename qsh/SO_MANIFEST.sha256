@@ -77,7 +77,6 @@
 402388b3946716cb81eb6a0d556f23c7e9073a457db3fa94b53d39f5d7cac0fb  ./projection/forecast_predictor.cpython-312-aarch64-linux-gnu.so
 41e73683d05543a9af43f0c31e8d2f03bc83ac478270541d89a8cdfb2fce0fd1  ./pipeline/controllers/swarm_telemetry_controller.cpython-312-x86_64-linux-gnu.so
 427204d8282f930de8afa2c11450c20c76e288e99eb7b33c42fdaf397f825a15  ./pipeline/controllers/composite_confidence_controller.cpython-312-aarch64-linux-gnu.so
-43ce658ea599ca78913149da0b78697fdbde3ed7aa79a330f9b13cdffe5e5a4e  ./cycle_detection.cpython-312-x86_64-linux-gnu.so
 43d690d020b0ca2a6c15f0fb2d05bf7269861a80e8af93ba19a50549bdf9c1c0  ./pipeline/context.cpython-312-aarch64-linux-gnu.so
 44e9b25f982a02098d539be39b19691b76c1b9d0ad1b2843a0a55047ddbcd479  ./hw_aware.cpython-312-aarch64-linux-gnu.so
 47bff265e74112a654bf2bf4d7532424287a94f51ee76f66729b9010b8169f78  ./occupancy/resolver.cpython-312-x86_64-linux-gnu.so
@@ -151,6 +150,7 @@
 84ca762c9b7843b74f12f631e9f856149b5be916b995d29a823473aed1d39ad6  ./swarm/runtime.cpython-312-x86_64-linux-gnu.so
 85fc03fe36a4442e03966be6d9d4d3b5b5d1d2e458f53359e23d6a8d215972b5  ./swarm/apoptosis_triggers.cpython-312-x86_64-linux-gnu.so
 8763651eb95d9e6dd8425e7b54c172a5a1d50289991aa8bba264cb8425e390e9  ./pipeline/controllers/shadow_controller.cpython-312-x86_64-linux-gnu.so
+8b227f86d96902c2959d2352a3c410bc7f5a5ae631affb890657ce7225183d4a  ./cycle_detection.cpython-312-x86_64-linux-gnu.so
 8bb3c9f97bc8a15f5a9c4c597c1e192d59e930e3824f45578afa1cfc486ee7ea  ./pipeline/controllers/cascade_controller.cpython-312-aarch64-linux-gnu.so
 8bf16fcef344d88a4457f04f76105edd79ef3fcaba6d305fd31c8b492b079115  ./window_action.cpython-312-x86_64-linux-gnu.so
 8c3ac651f82faefa94473a5a085270ac678aa8169e10a7cb75349e84bdd994e4  ./config.cpython-312-x86_64-linux-gnu.so
@@ -195,6 +195,7 @@ a3260071cccc44e3ef0cf2865c9890684e5cffbd894d1d280454b41c28360a3d  ./config.cpyth
 a3a3055a4c17073873e85f68cce6fa96c7e66611fad69698b5933353f60719ea  ./swarm/version_state.cpython-312-aarch64-linux-gnu.so
 a401f05458bfa9048aa2e1bca13daa2b3600ae1f25bcb314f1988ed02f61fb81  ./projection/emitter_model.cpython-312-x86_64-linux-gnu.so
 a4afd3be4af7fff7827b17198f174032405e4027621ab3d35c248a35b9062981  ./pipeline/controllers/flow_controller.cpython-312-aarch64-linux-gnu.so
+a5fa3a6c703817b8eebc7012f368e991c13d60188643b7ca889d49e612baa730  ./cycle_detection.cpython-312-aarch64-linux-gnu.so
 a6855d2b13426d02abe2a2f94aa47b9128c43677a0620fd99f145ff36552681d  ./pipeline/controllers/source_selection.cpython-312-x86_64-linux-gnu.so
 a7be7e1e7a97f5abc9021946709c48e9fd5baddf191bdcfb63b5165f3c26ebb8  ./pipeline/controllers/allostatic_load_controller.cpython-312-x86_64-linux-gnu.so
 a8957f6ed24e52c3c92c13cda6ec81f56e0474f33ee053aa6ae669d13c56615b  ./occupancy/setback.cpython-312-aarch64-linux-gnu.so
@@ -254,7 +255,6 @@ d663c973ad73c9f4ca4e1fa9c0384dcd6534b11221f65793e2ed8379f86fda26  ./forecast/pro
 d6d204736d9c749d9ae0c988a3860bc4bbcee4a52d5cc7e9d39b593586c0bd30  ./swarm/baseline_status.cpython-312-aarch64-linux-gnu.so
 d7c2be4d5ada285e2f06ea2cace55f76b7e68c776c16b5e656decc08df7ad2c8  ./swarm/builders/health_packet.cpython-312-aarch64-linux-gnu.so
 d7ded29df4788f967470bf188cc626c7adf8ff557f87fb9c7a28f3d47012a696  ./qsdb/reads.cpython-312-x86_64-linux-gnu.so
-d81ba0a691f4fd1a2c05ab97c8e1c28e2c9b8196c1bea0eada0c60ebd2eb2452  ./cycle_detection.cpython-312-aarch64-linux-gnu.so
 daa25cbefef6bde521be4644d5c26e8829c47da735af08ea57e716ccde239b8c  ./swarm/config.cpython-312-aarch64-linux-gnu.so
 dc2095014be4bbf1171d827d263b8d7e2d0011eadec78604e2e10a6532e92c91  ./pipeline/controllers/forecast_controller.cpython-312-x86_64-linux-gnu.so
 dce8851000ab6915cdadffd8801a197812db7dc7be20bc5bb0038f722eddce45  ./forecast/edge_detect.cpython-312-aarch64-linux-gnu.so

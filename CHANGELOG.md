@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.6.36] — 2026-12-14
+
+### Fixed
+- A heat pump defrost and oil-recovery pause could hold for hours. When the
+  heat pump stopped with a very low COP reading, QSH paused its control loop,
+  commanded no heat source and waited for a reading that could not come, also
+  across a restart. The pause has been removed. It affected MQTT installs, and
+  Home Assistant installs with a configured efficiency below 0.5. The optional
+  defrost detector is unchanged.
+
 ## [1.6.35] — 2026-12-12
 
 ### Changed
